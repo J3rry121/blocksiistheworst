@@ -431,7 +431,7 @@ class FlxText extends Sprite {
   get width() { return this.measure().w * Math.abs(this.sx); } set width(v) {}
   get height() { return this.measure().h * Math.abs(this.sy); } set height(v) {}
   get frameWidth() { return this.measure().w; } get frameHeight() { return this.measure().h; }
-  get textField() { return this; }
+  get textField() { return this; } set textField(v) {} // a script writes it by mistake; Haxe ignores that
   updateHitbox() { this.offX = 0; this.offY = 0; }
   draw(c, cam) {
     if (!this.visible || this.exists === false || this.alpha <= 0 || this.text === '') return;
