@@ -15,6 +15,15 @@ window.EXTRA_GAMES = [
     url: 'https://gamaverse.com/embed/fnf-bikini-horrors-v4/',
     img: 'site/assets/thumbs/fnf-bikini-horrors-v4.jpg',
   },
+  {
+    // Our own web version, built from the mod files (beta: song-specific effects still being added).
+    id: 'fnf-bikini-horrors-web',
+    title: 'FNF Bikini Horrors (Full Mod, Beta)',
+    cat: 'Music & FNF',
+    src: 'local',
+    url: 'projects/bikini-horrors/',
+    img: 'site/assets/thumbs/fnf-bikini-horrors-v4.jpg',
+  },
 ];
 
 // GAME OF THE YEAR: the big featured game on the Home page. Put any game's id here.

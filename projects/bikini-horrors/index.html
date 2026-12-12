@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FNF Bikini Horrors</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="1280" height="720"></canvas>
+  <video id="video" playsinline></video>
+  <div id="menu" class="screen">
+    <h1>Bikini Horrors</h1>
+    <p class="sub">Arrow keys or D F J K to play. Enter to start, Esc to pause.</p>
+    <input id="search" placeholder="Search songs" autocomplete="off">
+    <ul id="songs"></ul>
+    <div class="opts">
+      <label><input type="checkbox" id="optDown"> Downscroll</label>
+      <label><input type="checkbox" id="optBot"> Botplay</label>
+      <label><input type="checkbox" id="optNoFail"> No fail</label>
+      <label>Note offset <input type="number" id="optOffset" value="0" step="5" style="width:60px"> ms</label>
+    </div>
+  </div>
+  <div id="loading" class="screen hidden"><div id="loadText">Loading…</div><div class="bar"><div id="loadBar"></div></div></div>
+  <div id="pause" class="screen hidden">
+    <h1>Paused</h1>
+    <button data-act="resume">Resume</button>
+    <button data-act="restart">Restart song</button>
+    <button data-act="menu">Back to song list</button>
+  </div>
+  <div id="over" class="screen hidden">
+    <h1 id="overTitle">Game over</h1>
+    <p id="overStats"></p>
+    <button data-act="restart">Try again</button>
+    <button data-act="menu">Back to song list</button>
+  </div>
+  <div id="touch" class="hidden"><div></div><div></div><div></div><div></div></div>
+</div>
+<script src="engine.js"></script>
+</body>
+</html>
