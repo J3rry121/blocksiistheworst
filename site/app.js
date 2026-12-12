@@ -1,16 +1,24 @@
-// Jerry's Unblocked School Game Website
+// Jerry's School Projects (game site)
 // ---------------------------------------------------------------------
 // SIDEBAR: add a page here. "view" must match a <section data-view="..."> in index.html,
 // or use "href" to link somewhere else (another .html page in this repo, for example).
 const SIDEBAR = [
   { view: 'home', icon: '🏠', label: 'Home' },
-  { view: 'games', icon: '🎮', label: 'Games' },
+  { view: 'projects', icon: '📚', label: 'Projects' },
   { view: 'settings', icon: '⚙️', label: 'Settings' },
   // { href: 'proxy.html', icon: '🌐', label: 'Proxy' },   <- example of adding one later
 ];
 
+// Category names shown on the site (school subjects instead of game types)
+const SUBJECTS = {
+  'Arcade & .io': 'Recess', 'Clicker & Idle': 'Math', 'Horror': 'Detention', 'Minecraft': 'Architecture',
+  'Music & FNF': 'Music Class', "Papa's & Sims": 'Home Ec', 'Platformer': 'Track & Field', 'Puzzle': 'Logic',
+  'Racing': "Driver's Ed", 'Shooting': 'Archery Club', 'Sports': 'P.E.',
+};
+
 (function () {
-  const GAMES = [...(window.GAMES || []), ...(window.EXTRA_GAMES || [])].sort((a, b) => a.title.localeCompare(b.title));
+  const GAMES = [...(window.GAMES || []), ...(window.EXTRA_GAMES || [])].sort((a, b) => a.title.localeCompare(b.title))
+    .map(g => Object.assign({}, g, { cat: SUBJECTS[g.cat] || g.cat }));
   const byId = Object.fromEntries(GAMES.map(g => [g.id, g]));
   const store = {
     get(k, d) { try { const v = JSON.parse(localStorage.getItem('jerry.' + k)); return v === null ? d : v; } catch (e) { return d; } },
@@ -18,8 +26,8 @@ const SIDEBAR = [
   };
   const favs = new Set(store.get('favs', []));
   const saveFavs = () => store.set('favs', [...favs]);
-  const DOODLE = { 'Music & FNF': '🎤', 'Racing': '🏎️', 'Sports': '⚽', 'Shooting': '🎯', 'Puzzle': '🧩', 'Platformer': '🏃', 'Clicker & Idle': '👆',
-    "Papa's & Sims": '🍔', 'Horror': '👻', 'Minecraft': '⛏️', 'Arcade & .io': '🕹️' };
+  const DOODLE = { 'Music Class': '🎤', "Driver's Ed": '🏎️', 'P.E.': '⚽', 'Archery Club': '🎯', 'Logic': '🧩', 'Track & Field': '🏃', 'Math': '🧮',
+    'Home Ec': '🍔', 'Detention': '👻', 'Architecture': '⛏️', 'Recess': '🕹️' };
   const COLORS = ['#fbe7a6', '#f6c9d6', '#cdeed6', '#c9e7f6', '#ffd9b8', '#d9cdf3'];
   const hash = s => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -65,7 +73,7 @@ const SIDEBAR = [
     const art = g.img
       ? `<img loading="lazy" src="${esc(g.img)}" alt="">`
       : `<div class="doodle" style="background-color:${COLORS[h % COLORS.length]}"><i>${DOODLE[g.cat] || '🎮'}</i></div>`;
-    const meta = g.src === 'pack' ? `${g.cat} · ${g.mb} MB` : g.src === 'embed' ? `${g.cat} · web port` : g.cat;
+    const meta = g.src === 'pack' ? `${g.cat} · ${g.mb} MB` : g.src === 'embed' ? `${g.cat} · web project` : g.cat;
     return `<a class="card" href="${playUrl(g)}" title="${esc(g.title)} (${esc(meta)})">
       ${art}
       <button class="fav ${favs.has(g.id) ? 'on' : ''}" data-id="${esc(g.id)}" title="Favorite">${favs.has(g.id) ? '★' : '☆'}</button>
@@ -111,7 +119,7 @@ const SIDEBAR = [
       $('goty').hidden = false;
       $('gotyLink').href = playUrl(goty);
       $('gotyTitle').textContent = goty.title;
-      $('gotyCat').textContent = goty.cat + (goty.src === 'embed' ? ' · web port' : '');
+      $('gotyCat').textContent = goty.cat + (goty.src === 'embed' ? ' · web project' : '');
       if (goty.img) $('gotyImg').src = goty.img; else $('gotyImg').remove();
     }
     $('gameCount').textContent = GAMES.length;
@@ -149,7 +157,7 @@ const SIDEBAR = [
       tabs.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.v === tab));
       colSel.value = settings().cols;
       const items = currentList();
-      const emptyMsg = tab === 'favs' ? 'No favorites yet. Tap the ☆ on a game to save it here.'
+      const emptyMsg = tab === 'favs' ? 'No favorites yet. Tap the ☆ on a project to save it here.'
         : tab === 'recent' ? "You haven't played anything yet." : 'Nothing here... try a different word?';
       grid.innerHTML = (tab === 'all' && !q.value.trim() && !catSel.value ? randomCard : '') +
         (items.length ? items.map(card).join('') : `<p class="empty">${emptyMsg}</p>`);
@@ -200,8 +208,8 @@ const SIDEBAR = [
   async function play() {
     const id = new URLSearchParams(location.search).get('g');
     const g = byId[id];
-    if (!g) { $('name').textContent = 'Game not found'; $('msg').textContent = "Couldn't find that game. Head back and pick another!"; return; }
-    document.title = g.title + " | Jerry's Unblocked School Game Website";
+    if (!g) { $('name').textContent = 'Project not found'; $('msg').textContent = "Couldn't find that one. Head back and pick another!"; return; }
+    document.title = g.title + " | Jerry's School Projects";
     applyCloak();
     $('name').textContent = g.title;
     store.set('recent', [id, ...store.get('recent', []).filter(x => x !== id)].slice(0, 21));
@@ -228,14 +236,14 @@ const SIDEBAR = [
     // Games from the Offline-HTML-Games-Pack repo are single big HTML files.
     // Download them, then run them from a blob URL. Saved in the browser cache after the first time.
     $('msg').textContent = 'Copying ' + g.title + ' into your notebook…';
-    $('small').textContent = `${g.mb} MB. Big games can take a minute the first time, then they load fast.`;
+    $('small').textContent = `${g.mb} MB. Big projects can take a minute the first time, then they load fast.`;
     try {
       const html = await fetchWithProgress(g.url, p => $('prog').style.width = Math.round(p * 100) + '%');
       src = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
       frame.src = src;
       $('loader').remove();
     } catch (err) {
-      $('msg').textContent = 'Uh oh, the game didn’t load.';
+      $('msg').textContent = 'Uh oh, this project didn’t load.';
       $('small').innerHTML = 'Your network might be blocking it. Try again later, or <a href="' + esc(g.url) + '" target="_blank">open the file directly</a>.';
       console.error(err);
     }

@@ -1,4 +1,4 @@
-# Jerry's Unblocked School Game Website
+# Jerry's School Projects (Jerry's Unblocked School Game Website)
 
 A paper-notebook themed game site (inspired by the Fundamental Paper Education vibe) that runs on GitHub Pages.
 

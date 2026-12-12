@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Jerry's Unblocked School Game Website</title>
+  <title>Jerry's School Projects</title>
   <link rel="icon" href="favicon.ico" id="favicon">
   <link rel="stylesheet" href="site/style.css">
 </head>
@@ -26,8 +26,8 @@
           <!-- LOGO: put a picture at site/assets/logo.png and it shows up here -->
           <div class="logo-slot"><img src="site/assets/logo.png" alt="" onerror="this.parentNode.remove()"></div>
           <div>
-            <h1 class="title"><span class="red">Jerry's</span> <span class="scribble">Unblocked</span> School Game Website</h1>
-            <p class="subtitle">pick a game, any game. (don't tell the teacher)</p>
+            <h1 class="title"><span class="red">Jerry's</span> <span class="scribble">School</span> Projects</h1>
+            <p class="subtitle">class projects, practice and study breaks, all in one notebook.</p>
           </div>
         </div>
         <div class="grade">A+<small>for effort</small></div>
@@ -35,18 +35,18 @@
       </header>
 
       <div class="home-actions">
-        <a class="btn red" href="#games">🎮 Browse all <span id="gameCount"></span> games</a>
-        <button class="btn" id="homeRandom">🎲 Random game</button>
+        <a class="btn red" href="#projects">📚 Browse all <span id="gameCount"></span> projects</a>
+        <button class="btn" id="homeRandom">🎲 Surprise me</button>
       </div>
 
       <section class="goty" id="goty" hidden>
-        <div class="goty-ribbon">🏆 Game of the Year</div>
+        <div class="goty-ribbon">🏆 Project of the Year</div>
         <a class="goty-card" id="gotyLink" href="#">
           <img id="gotyImg" alt="">
           <div class="goty-info">
             <h2 id="gotyTitle"></h2>
             <p id="gotyCat"></p>
-            <span class="btn red">▶ Play now</span>
+            <span class="btn red">▶ Open project</span>
           </div>
         </a>
       </section>
@@ -63,12 +63,12 @@
       <div class="grid" id="homePicks"></div>
     </section>
 
-    <!-- ============ GAMES ============ -->
-    <section class="view" data-view="games" hidden>
+    <!-- ============ PROJECTS (the game list) ============ -->
+    <section class="view" data-view="projects" hidden>
       <div class="toolbar">
-        <label class="search">🔍 <input id="q" type="search" placeholder="Search games..." autocomplete="off"></label>
+        <label class="search">🔍 <input id="q" type="search" placeholder="Search projects..." autocomplete="off"></label>
         <select class="pick" id="cat" title="Category"></select>
-        <select class="pick" id="cols" title="Games per row">
+        <select class="pick" id="cols" title="Projects per row">
           <option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option>
         </select>
       </div>
@@ -104,7 +104,7 @@
         </div>
         <div class="note-card">
           <h3>Look</h3>
-          <label class="row">Games per row <select class="pick" id="colsSetting"><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select></label>
+          <label class="row">Projects per row <select class="pick" id="colsSetting"><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select></label>
           <label class="row"><input type="checkbox" id="bgOn"> Show background picture</label>
           <label class="row"><input type="checkbox" id="slideOn"> Rotate banner pictures</label>
         </div>
@@ -117,7 +117,7 @@
       </div>
     </section>
 
-    <p class="foot">Made for Jerry · press <b id="panicHint">~</b> to hide the site fast</p>
+    <p class="foot">Made for Jerry · <span hidden id="panicHint">~</span>A+ work only</p>
   </div>
   <script src="site/games.js"></script>
   <script src="site/extra-games.js"></script>
