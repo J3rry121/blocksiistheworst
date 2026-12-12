@@ -430,7 +430,7 @@ let lastFrame = performance.now(), fpsCount = 0, fpsAt = 0;
 
 // The game is split into several files. If the browser kept an old index.html from its cache, the newer
 // files it needs may be missing: load them here so a stale page still works.
-const VERSION = '17';
+const VERSION = '18';
 // index.html carries its own version. If it is older than this script, the browser served a cached page:
 // reload it once under a fresh address so the new page (and its buttons) arrive.
 function reloadIfStale() {
@@ -446,7 +446,7 @@ function reloadIfStale() {
 }
 async function ensureParts() {
   if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
-  const parts = [['hscript.js', () => typeof HScript !== 'undefined'], ['flixel.js', () => typeof resetFlx !== 'undefined'], ['scripts.js', () => typeof loadSongScripts !== 'undefined'], ['states.js', () => typeof goState !== 'undefined']];
+  const parts = [['hscript.js', () => typeof HScript !== 'undefined'], ['flixel.js', () => typeof resetFlx !== 'undefined'], ['shaders.js', () => typeof drawShaderSprite !== 'undefined'], ['scripts.js', () => typeof loadSongScripts !== 'undefined'], ['states.js', () => typeof goState !== 'undefined']];
   for (const [file, ok] of parts) {
     if (ok()) continue;
     await new Promise((res, rej) => { const el = document.createElement('script'); el.src = file + '?v=' + VERSION; el.onload = res; el.onerror = () => rej(new Error('Could not load ' + file)); document.head.appendChild(el); });
@@ -578,6 +578,7 @@ async function startSong(song, diff) {
   AC.resume();
   stopSong();
   for (const id of ['pause', 'over']) $(id).classList.add('hidden'); // Restart / Try again come from these panels
+  if (typeof SCRIPT_CLASSES !== 'undefined' && SCRIPT_CLASSES.PauseSubState) SCRIPT_CLASSES.PauseSubState.script = ''; // a stage can pick its own pause menu
   $('menu').classList.add('hidden'); $('loading').classList.remove('hidden');
   const setProg = (t, f) => { $('loadText').textContent = t; $('loadBar').style.width = Math.round(f * 100) + '%'; };
   setProg('Loading chart…', 0.02);
@@ -588,8 +589,10 @@ async function startSong(song, diff) {
   const extra = FILES.has(dir + 'events.json') ? await fetchJSON(dir + 'events.json') : null;
   let events = (chart.events || []).concat((extra && extra.events) || []);
   if (FILES.has(dir + 'charts/events.json')) { const e2 = await fetchJSON(dir + 'charts/events.json'); if (e2 && e2.events) events = events.concat(e2.events); }
-  // A stage switch goes before the character swaps at the same moment, so the new characters land on the new stage.
-  events.sort((a, b) => a.time - b.time || (b.name === 'ChangeStage') - (a.name === 'ChangeStage'));
+  // At the same moment: a stage switch first (so new characters land on the new stage), then character swaps
+  // (so a "Play Animation" for the new character, like Barnacles' cutscenes, reaches it).
+  const evOrder = (e) => (e.name === 'ChangeStage' ? 0 : e.name === 'Change Character' ? 1 : 2);
+  events.sort((a, b) => a.time - b.time || evOrder(a) - evOrder(b));
 
   // Count what needs loading, so the bar moves.
   let done = 0, total = 1;
@@ -763,6 +766,7 @@ function startAudio(fromMs) {
 function stopAudio() { for (const s of srcNodes) { try { s.onended = null; s.stop(); } catch (e) { /* already stopped */ } } srcNodes = []; }
 function songTime() { return (AC.currentTime - G.audioStart) * 1000 - (opts.offset || 0); }
 function stopSong() {
+  if (G && G.pauseMenu && typeof closeScriptPause === 'function') closeScriptPause(G);
   if (G && G.scripts) { callScripts('destroy'); }
   stopAudio(); tweens = []; resetFlx(); G = null; hideVideo(); if (typeof stopMenuVideos === 'function') stopMenuVideos(); $('touch').classList.add('hidden');
 }
@@ -770,13 +774,14 @@ function stopSong() {
 function pauseGame() {
   if (!G || G.state !== 'playing') return;
   G.state = 'paused'; G.pausedAt = songTime(); stopAudio();
-  $('pause').classList.remove('hidden');
+  if (typeof openScriptPause === 'function' && openScriptPause(G)) { /* the mod's own pause menu */ } else $('pause').classList.remove('hidden');
   const v = $('video'); if (!v.paused) { v.pause(); G.videoPaused = true; }
   G.pausedSprites = typeof MENU_VIDEOS !== 'undefined' ? [...MENU_VIDEOS].filter((m) => m.el && !m.el.paused) : [];
   for (const m of G.pausedSprites) m.el.pause();
 }
 function resumeGame() {
   if (!G || G.state !== 'paused') return;
+  if (G.pauseMenu && typeof closeScriptPause === 'function') closeScriptPause(G);
   $('pause').classList.add('hidden');
   startAudio(G.pausedAt + (opts.offset || 0)); G.state = 'playing';
   if (G.videoPaused) { $('video').play(); G.videoPaused = false; }
@@ -796,15 +801,15 @@ function saveHighscore(g, won) {
   if (!hs[key] || g.score > hs[key].score) hs[key] = { score: g.score, misses: g.misses, accuracy: acc };
   FlxG.save.flush();
 }
+function markCleared(g) {
+  const id = g.song.id.toLowerCase();
+  if (!Array.isArray(saveData.clearedSongs)) saveData.clearedSongs = [];
+  if (!saveData.clearedSongs.includes(id)) saveData.clearedSongs.push(id);
+}
 function endSong(won) {
   const g = G; if (!g || g.state === 'over') return;
   if (!won) { const e = scriptEvent('onGameOver', {}); if (e.cancelled) { g.health = 0.01; return; } }
-  else {
-    callScripts('onSongEnd');
-    const id = g.song.id.toLowerCase();
-    if (!Array.isArray(saveData.clearedSongs)) saveData.clearedSongs = [];
-    if (!saveData.clearedSongs.includes(id)) saveData.clearedSongs.push(id);
-  }
+  else { callScripts('onSongEnd'); markCleared(g); }
   saveHighscore(g, won);
   g.state = 'over'; stopAudio(); hideVideo();
   if (!won && startCustomGameOver(g)) return; // the mod's own game over (the credits video, or a jumpscare)
@@ -875,6 +880,7 @@ document.addEventListener('keydown', (e) => {
     else if (e.key.length === 1 && document.activeElement !== $('search')) $('search').focus();
     return;
   }
+  if (G.pauseMenu) { if (e.key === 'Escape') resumeGame(); return; } // the mod's pause menu reads the keys itself
   if (G.customOver) { if (e.key === 'Enter') leaveCustomGameOver('retry'); else if (e.key === 'Escape') leaveCustomGameOver('menu'); e.preventDefault(); return; }
   if (e.key === 'Escape' || e.key === 'Enter' && G.state === 'playing') { if (G.state === 'playing') pauseGame(); else if (G.state === 'paused') resumeGame(); e.preventDefault(); return; }
   if (e.key === 'Enter' && G.state === 'paused') { resumeGame(); return; }
@@ -1055,6 +1061,7 @@ function runEvent(g, e) {
         if (idx >= 0) g.members.splice(Math.min(idx, g.members.length), 0, ch); else g.members.splice(Math.max(0, g.members.indexOf(g.hudLayer)), 0, ch);
         if (old && !ch.ownPos) { ch.x = old.x; ch.y = old.y; }
         ch.visible = true; ch.dance();
+        if (!ch.anim) { const first = Object.keys(ch.anims)[0]; if (first) ch.play(first); } // a cutscene character with no idle
         if (old) sl.chars[0] = ch; else sl.chars.push(ch);
       }
       break;
@@ -1154,6 +1161,7 @@ function frame(now) {
   if (!G) { if (MENU.loading) drawMenuLoading(); endFrameInput(); applyPendingSwitch(); return; }
   if (G.state === 'loading') return;
   if (G.customOver) { drawCustomGameOver(G, dt); endFrameInput(); applyPendingSwitch(); return; }
+  if (G.pauseMenu) { pauseFrame(G, dt); endFrameInput(); applyPendingSwitch(); return; }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   const g = G;

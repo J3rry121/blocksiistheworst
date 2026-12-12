@@ -573,7 +573,7 @@ const HScript = (() => {
       f.__hs = true;
       return f;
     }
-    evalSwitch(s, sc) {
+    evalSwitch(s, sc, _stmt, asValue) {
       const v = this.eval(s.v, sc);
       for (const c of s.cases) {
         const hit = c.def || c.vals.some((x) => {
@@ -581,6 +581,16 @@ const HScript = (() => {
           return binop('==', v, this.eval(x, sc));
         });
         if (hit) {
+          if (asValue && c.body && c.body.k === 'block') {
+            // switch used as an expression: the value is the last expression of the case.
+            const inner = new Scope(sc), b = c.body.body;
+            for (let i = 0; i < b.length; i++) {
+              if (i === b.length - 1) return this.evalStmtValue(b[i], inner);
+              const r = this.exec(b[i], inner);
+              if (r !== undefined) return r === BREAK ? undefined : r;
+            }
+            return undefined;
+          }
           const r = this.exec(c.body, sc);
           return r === BREAK ? undefined : r;
         }
@@ -692,7 +702,7 @@ const HScript = (() => {
           const v = binop(e.op.slice(0, -1), lv.get(), this.eval(e.r, sc)); lv.set(v); return v;
         }
         case 'block': { const r = this.exec(e, sc); return r instanceof Return ? r.v : null; }
-        case 'switch': { const r = this.evalSwitch(e, sc); return r instanceof Return ? r.v : r; }
+        case 'switch': { const r = this.evalSwitch(e, sc, false, true); return r instanceof Return ? r.v : r; }
         case 'if': { // if used as an expression
           if (truthy(this.eval(e.c, sc))) return this.evalStmtValue(e.a, sc);
           return e.b ? this.evalStmtValue(e.b, sc) : null;
