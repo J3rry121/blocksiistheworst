@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="bh-version" content="14">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FNF Bikini Horrors</title>
+<link rel="stylesheet" href="style.css?v=14">
+</head>
+<body>
+<div id="wrap">
+  <div id="stagebox">
+    <canvas id="game" width="1280" height="720"></canvas>
+
+    <div id="menu" class="screen menu">
+      <div id="menuBg"></div>
+      <div class="menuLeft">
+        <div class="logo">BIKINI <span>HORRORS</span></div>
+        <button id="gameMenuBtn">← Back to the game menu</button>
+        <input id="search" placeholder="Search songs…" autocomplete="off">
+        <ul id="songs"></ul>
+      </div>
+      <div class="menuRight">
+        <div class="coverBox"><img id="cover" alt=""></div>
+        <div id="songTitle"></div>
+        <div id="songInfo"></div>
+        <button id="playBtn">▶ PLAY</button>
+        <div class="opts">
+          <button class="opt" data-opt="down">Downscroll</button>
+          <button class="opt" data-opt="bot">Botplay</button>
+          <button class="opt" data-opt="nofail">No fail</button>
+          <button class="opt" data-opt="hq">High quality</button>
+          <label class="offset">Offset <input type="number" id="optOffset" value="0" step="5"> ms</label>
+        </div>
+        <div class="hint">↑ ↓ pick a song · Enter play · Arrow keys or D F J K to hit notes · Esc pause</div>
+      </div>
+    </div>
+
+    <div id="loading" class="screen hidden"><div id="loadText">Loading…</div><div class="bar"><div id="loadBar"></div></div></div>
+    <div id="pause" class="screen dim hidden">
+      <div class="panel">
+        <h1>PAUSED</h1>
+        <button data-act="resume">Resume</button>
+        <button data-act="restart">Restart song</button>
+        <button data-act="menu">Back to menu</button>
+      </div>
+    </div>
+    <div id="over" class="screen dim hidden">
+      <div class="panel">
+        <h1 id="overTitle">GAME OVER</h1>
+        <p id="overStats"></p>
+        <button data-act="restart">Try again</button>
+        <button data-act="menu">Back to menu</button>
+      </div>
+    </div>
+    <div id="fps"></div>
+    <div id="touch" class="hidden"><div></div><div></div><div></div><div></div></div>
+    <div id="menuPad" class="hidden"><button data-k="ArrowLeft">◀</button><button data-k="ArrowUp">▲</button><button data-k="ArrowDown">▼</button><button data-k="ArrowRight">▶</button><button data-k="Enter">OK</button><button data-k="Escape">Back</button></div>
+  </div>
+</div>
+<video id="video" playsinline crossorigin="anonymous"></video>
+<script src="hscript.js?v=14"></script>
+<script src="engine.js?v=14"></script>
+<script src="flixel.js?v=14"></script>
+<script src="scripts.js?v=14"></script>
+<script src="states.js?v=14"></script>
+</body>
+</html>

@@ -8,14 +8,18 @@
 //   img   - optional picture for the card (put it in site/assets/thumbs/)
 window.EXTRA_GAMES = [
   {
-    id: 'fnf-bikini-horrors-v4',
-    title: 'FNF Bikini Horrors V4',
+    // Our own web version, built from the mod files (port by Jerry).
+    id: 'fnf-bikini-horrors-web',
+    title: 'FNF Bikini Horrors V4 (Full Mod)',
     cat: 'Music & FNF',
-    src: 'embed',
-    url: 'https://gamaverse.com/embed/fnf-bikini-horrors-v4/',
+    src: 'local',
+    url: 'projects/bikini-horrors/',
     img: 'site/assets/thumbs/fnf-bikini-horrors-v4.jpg',
   },
 ];
 
 // GAME OF THE YEAR: the big featured game on the Home page. Put any game's id here.
-window.GAME_OF_THE_YEAR = 'fnf-bikini-horrors-v4';
+window.GAME_OF_THE_YEAR = 'fnf-bikini-horrors-web';
+
+// Old game ids that now point to another game, so old links, favorites and recents keep working.
+window.GAME_ALIASES = { 'fnf-bikini-horrors-v4': 'fnf-bikini-horrors-web' };
