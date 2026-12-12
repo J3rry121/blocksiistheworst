@@ -15,7 +15,7 @@ const HIT_WINDOW = 166;
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
-const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+const ctx = canvas.getContext('2d');
 const opts = JSON.parse(localStorage.getItem('bh-opts') || '{}');
 const UI_FONT = "'BHFont', 'Arial Black', Arial, sans-serif";
 (async () => {
@@ -864,9 +864,22 @@ function frame(now) {
     if (left <= 0) { startAudio(0); g.state = 'playing'; }
   }
   if (g.state === 'playing') g.songPos = songTime();
-  if (g.state === 'playing' || g.state === 'countdown') update(g, dt);
-  render(g, dt);
+  try {
+    if (g.state === 'playing' || g.state === 'countdown') update(g, dt);
+    render(g, dt);
+  } catch (e) { showError(e); }
 }
+// If something breaks, say so on screen instead of leaving it black.
+let errShown = 0;
+function showError(e) {
+  console.error(e);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#fff'; ctx.font = `700 18px ${UI_FONT}`; ctx.textAlign = 'left';
+  ctx.fillText('Error: ' + (e && e.message || e), 20, 30);
+  if (errShown++ < 3) $('fps').textContent = 'Error: ' + (e && e.message || e);
+}
+window.addEventListener('error', (e) => showError(e.error || e.message));
+window.addEventListener('unhandledrejection', (e) => showError(e.reason));
 
 function beatHit(g, beat) {
   for (const sl of g.strumLines) for (const ch of sl.chars) {
