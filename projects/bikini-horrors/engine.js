@@ -15,8 +15,16 @@ const HIT_WINDOW = 166;
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
-const ctx = canvas.getContext('2d');
+const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
 const opts = JSON.parse(localStorage.getItem('bh-opts') || '{}');
+const UI_FONT = "'BHFont', 'Arial Black', Arial, sans-serif";
+(async () => {
+  const base = 'https://raw.githubusercontent.com/J3rry121/bikini-horrors-web/main/fonts/';
+  for (const [name, file] of [['KrabbyPatty', 'KrabbyPatty.otf']]) {
+    try { const f = new FontFace(name, `url(${base}${file})`); await f.load(); document.fonts.add(f); } catch (e) { /* fall back to the UI font */ }
+  }
+  document.fonts.load("700 20px 'BHFont'");
+})();
 
 // ---------------------------------------------------------------- assets
 let FILES = new Set();
@@ -69,8 +77,23 @@ const loadAtlas = (path) => once('a:' + path, async () => {
     }
   }
   if (!frames.length) frames.push({ name: '', x: 0, y: 0, w: img.width, h: img.height, fx: 0, fy: 0, fw: img.width, fh: img.height });
-  return { img, frames };
+  return { img: await shrinkImage(img), frames, k: 1, get kk() { return this.img.width / img.width; } };
 });
+
+// Huge sprite sheets (some are over 13000 px wide) make drawing crawl, so shrink them once.
+// The frames keep their original numbers; drawing multiplies them by atlas.kk.
+async function shrinkImage(img) {
+  const max = opts.hq ? 8192 : 4096;
+  const big = Math.max(img.width, img.height);
+  let out = img;
+  try {
+    if (big > max) {
+      const k = max / big;
+      out = await createImageBitmap(img, { resizeWidth: Math.round(img.width * k), resizeHeight: Math.round(img.height * k), resizeQuality: 'high' });
+    } else out = await createImageBitmap(img); // decoded once, ready for the GPU
+  } catch (e) { out = img; }
+  return out;
+}
 
 // Frames whose name starts with prefix, sorted by their number (Sparrow style).
 function framesByPrefix(atlas, prefix, indices) {
@@ -158,11 +181,15 @@ class Sprite {
   }
   // Draw like HaxeFlixel: scale and rotate around the frame centre, then subtract offsets.
   draw(c, cam) {
-    const f = this.frame; if (!this.visible || this.alpha <= 0 || !f || !this.atlas) return;
+    const f = this.frame; if (!this.visible || this.alpha <= 0 || !f || !this.atlas || this.sx === 0 || this.sy === 0) return;
     const a = this.anim && this.anims[this.anim];
     const ox = this.baseW / 2, oy = this.baseH / 2;
     const px = this.x - (cam ? cam.x * this.scrollX : 0) - this.offX - (a ? a.offX : 0) + ox;
     const py = this.y - (cam ? cam.y * this.scrollY : 0) - this.offY - (a ? a.offY : 0) + oy;
+    if (cam && cam.view) { // skip sprites that are off screen
+      const r = (Math.max(f.fw, this.baseW) + Math.max(f.fh, this.baseH)) * Math.max(Math.abs(this.sx), Math.abs(this.sy));
+      const v = cam.view; if (px + r < v.l || px - r > v.r || py + r < v.t || py - r > v.b) return;
+    }
     c.save();
     c.globalAlpha *= this.alpha;
     if (this.blend) c.globalCompositeOperation = this.blend;
@@ -173,10 +200,11 @@ class Sprite {
     c.translate(-ox, -oy);
     let dx = -f.fx, dy = -f.fy;
     if (this.flipX) dx = f.fw - (f.rot ? f.h : f.w) + f.fx;
+    const k = this.atlas.kk;
     if (f.rot) {
       c.translate(dx, dy + f.w); c.rotate(-Math.PI / 2);
-      c.drawImage(this.atlas.img, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
-    } else c.drawImage(this.atlas.img, f.x, f.y, f.w, f.h, dx, dy, f.w, f.h);
+      c.drawImage(this.atlas.img, f.x * k, f.y * k, f.w * k, f.h * k, 0, 0, f.w, f.h);
+    } else c.drawImage(this.atlas.img, f.x * k, f.y * k, f.w * k, f.h * k, dx, dy, f.w, f.h);
     c.restore();
   }
   // Like FlxSprite.updateHitbox(): keep the top-left corner in place after scaling.
@@ -360,7 +388,7 @@ class Conductor {
 // ---------------------------------------------------------------- game state
 let SONGS = [];
 let G = null; // current song state
-let lastFrame = performance.now();
+let lastFrame = performance.now(), fpsCount = 0, fpsAt = 0;
 
 async function boot() {
   $('loadText').textContent = 'Loading song list…';
@@ -382,11 +410,14 @@ async function boot() {
 // ---------------------------------------------------------------- menu
 let menuSel = 0;
 function buildMenu() {
-  for (const [id, k] of [['optDown', 'down'], ['optBot', 'bot'], ['optNoFail', 'nofail']]) {
-    $(id).checked = !!opts[k]; $(id).onchange = () => { opts[k] = $(id).checked; saveOpts(); };
-  }
+  document.querySelectorAll('.opt').forEach((b) => {
+    const k = b.dataset.opt; b.classList.toggle('on', !!opts[k]);
+    b.onclick = () => { opts[k] = !opts[k]; b.classList.toggle('on', opts[k]); saveOpts(); if (k === 'hq') cache.clear(); };
+  });
   $('optOffset').value = opts.offset || 0; $('optOffset').onchange = () => { opts.offset = +$('optOffset').value || 0; saveOpts(); };
-  $('search').oninput = renderSongs;
+  $('search').oninput = () => { menuSel = 0; renderSongs(); };
+  $('playBtn').onclick = () => playSelected();
+  const last = SONGS.findIndex((s) => s.id === opts.last); if (last >= 0) menuSel = last;
   renderSongs();
   showMenu();
 }
@@ -395,24 +426,41 @@ function visibleSongs() {
   const q = $('search').value.trim().toLowerCase();
   return SONGS.filter((s) => !q || s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q));
 }
+const coverFor = (s) => findImage('images/menus/covers/' + s.id.toLowerCase()) || findImage('images/menus/covers/' + s.name.toLowerCase().replace(/ /g, '-')) || findImage('images/menus/covers/default');
 function renderSongs() {
   const list = visibleSongs();
   menuSel = Math.max(0, Math.min(menuSel, list.length - 1));
   const ul = $('songs'); ul.innerHTML = '';
   list.forEach((s, i) => {
     const li = document.createElement('li');
-    li.innerHTML = `${s.name.replace(/[<>&]/g, '')}<span>${s.charts.join(', ')}</span>`;
+    li.textContent = s.name;
     if (i === menuSel) li.className = 'sel';
-    li.onclick = () => startSong(s, s.charts.includes('hard') ? 'hard' : s.charts[0]);
+    li.onclick = () => { if (menuSel === i) playSelected(); else { menuSel = i; renderSongs(); } };
     ul.appendChild(li);
   });
   const sel = ul.children[menuSel]; if (sel) sel.scrollIntoView({ block: 'nearest' });
+  updateSongCard(list[menuSel]);
+}
+function updateSongCard(s) {
+  if (!s) { $('songTitle').textContent = 'No songs found'; $('songInfo').textContent = ''; return; }
+  const c = coverFor(s);
+  if (c) { $('cover').src = url(c); $('menuBg').style.backgroundImage = `url("${url(c)}")`; }
+  $('songTitle').textContent = s.name;
+  const diff = s.charts.includes('hard') ? 'hard' : s.charts[0];
+  $('songInfo').textContent = [s.bpm ? s.bpm + ' BPM' : '', diff.toUpperCase()].filter(Boolean).join(' · ');
+  const col = s.color && s.color !== '#FFFFFF' ? s.color : '#ffe14d';
+  document.querySelector('.menu').style.setProperty('--c', col);
+}
+function playSelected() {
+  const s = visibleSongs()[menuSel]; if (!s) return;
+  opts.last = s.id; saveOpts();
+  startSong(s, s.charts.includes('hard') ? 'hard' : s.charts[0]);
 }
 function showMenu() {
   stopSong();
   for (const id of ['pause', 'over', 'loading']) $(id).classList.add('hidden');
   $('menu').classList.remove('hidden');
-  $('search').focus();
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
 }
 
 // ---------------------------------------------------------------- loading a song
@@ -442,7 +490,8 @@ async function startSong(song, diff) {
     camGame: { x: 0, y: 0, zoom: 1, targetZoom: 1, defaultZoom: 1, follow: { x: 0, y: 0 }, lerp: 0.04, alpha: 1, angle: 0 },
     camHUD: { zoom: 1, defaultZoom: 1, alpha: 1, angle: 0 },
     bopEvery: 4, bopStrength: 1, health: 1, score: 0, misses: 0, combo: 0, hits: 0, accSum: 0,
-    popups: [], flashes: [], bars: { size: 0 }, cover: { alpha: 0, color: '#000' }, lyrics: '', lyricColor: '#fff',
+    popups: [], flashes: [], bars: { size: 0 }, cover: { alpha: 0, color: '#000' },
+    lyric: { lines: [], color: '#ffffff', border: '#000000', size: 34, x: 0, y: 50, history: true, font: 'KrabbyPatty' },
     state: 'loading', songPos: -5000, lastBeat: -99, lastStep: -99, keys: [false, false, false, false],
   };
   for (const e of events) if (e.name === 'BPM Change') g.conductor.addChange(e.time, +e.params[0]);
@@ -588,9 +637,10 @@ document.addEventListener('keydown', (e) => {
   if (!G) {
     if ($('menu').classList.contains('hidden')) return;
     const list = visibleSongs();
-    if (e.key === 'ArrowDown') { menuSel = Math.min(list.length - 1, menuSel + 1); renderSongs(); e.preventDefault(); }
-    else if (e.key === 'ArrowUp') { menuSel = Math.max(0, menuSel - 1); renderSongs(); e.preventDefault(); }
-    else if (e.key === 'Enter' && list[menuSel]) { const s = list[menuSel]; startSong(s, s.charts.includes('hard') ? 'hard' : s.charts[0]); }
+    if (e.key === 'ArrowDown') { menuSel = (menuSel + 1) % list.length; renderSongs(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { menuSel = (menuSel - 1 + list.length) % list.length; renderSongs(); e.preventDefault(); }
+    else if (e.key === 'Enter') playSelected();
+    else if (e.key.length === 1 && document.activeElement !== $('search')) $('search').focus();
     return;
   }
   if (e.key === 'Escape' || e.key === 'Enter' && G.state === 'playing') { if (G.state === 'playing') pauseGame(); else if (G.state === 'paused') resumeGame(); e.preventDefault(); return; }
@@ -727,14 +777,7 @@ function runEvent(g, e) {
       g.cover.color = color(p[1], '#000000');
       if (p[0] === true || p[0] === 'true') tween(g.cover, 'alpha', +p[2], steps(g, p[3]), ease(p[4], p[5])); else g.cover.alpha = +p[2];
       break;
-    case 'Lyrics': case 'Subtitles': {
-      const act = String(p[0]);
-      if (act === 'Add Text') g.lyrics = String(p[1] || '');
-      else if (/remove/i.test(act)) g.lyrics = '';
-      else if (act === 'Set Color') g.lyricColor = color(p[2]);
-      else if (e.name === 'Subtitles') g.lyrics = String(p[0] || '');
-      break;
-    }
+    case 'Lyrics': case 'Subtitles': lyricEvent(g, p); break;
     case 'HealthDrain': g.drain = (p[0] === true || p[0] === 'true') ? { amount: +p[1] || 0.01, min: +p[2] || 0.1 } : null; break;
     case 'VideoSprite': playVideo(String(p[0])); break;
     case 'HideGf': for (const sl of g.strumLines) if (sl.posKey === 'girlfriend') for (const c of sl.chars) c.visible = !(p[0] === true || p[0] === 'true'); break;
@@ -742,21 +785,70 @@ function runEvent(g, e) {
   }
 }
 
+// Lyrics work like the mod's Lyrics.hx: new lines appear at the bottom, old ones drift up and fade.
+function lyricEvent(g, p) {
+  const L = g.lyric;
+  switch (String(p[0])) {
+    case 'Add Text':
+      for (const l of L.lines) if (L.history) { tween(l, 'y', l.y - L.size, 300, ease('cube', 'Out')); tween(l, 'alpha', Math.max(0, l.alpha - 0.7), 300, ease('cube', 'Out')); } else l.alpha = 0;
+      L.lines = L.lines.filter((l) => l.alpha > 0.05 || tweens.some((t) => t.obj === l));
+      L.lines.push({ text: String(p[1] == null ? '' : p[1]), y: 500 + L.y, x: L.x, alpha: 1, color: L.color, border: L.border, size: L.size, font: L.font });
+      break;
+    case 'Force remove all text': for (const l of L.lines) tween(l, 'alpha', 0, 300, ease('cube', 'Out')); break;
+    case 'Set Color': L.color = color(p[2]); break;
+    case 'Set Border Color': L.border = color(p[2], '#000000'); break;
+    case 'Set Size': L.size = parseFloat(p[1]) || 34; break;
+    case 'Set Font': L.font = String(p[1] || 'KrabbyPatty').replace(/\.(ttf|otf)$/, ''); break;
+    case 'Enable text history (On, Off)': L.history = p[3] === true || p[3] === 'true'; break;
+    case 'Change text offset': { const [x, y] = String(p[1]).split(','); L.x = parseInt(x) || 0; L.y = parseInt(y) || 0; break; }
+    default: break;
+  }
+}
+function drawLyrics(g) {
+  const L = g.lyric; if (!L.lines.length) return;
+  ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineJoin = 'round';
+  for (const l of L.lines) {
+    if (l.alpha <= 0.01 || !l.text) continue;
+    ctx.globalAlpha = Math.min(1, l.alpha);
+    ctx.font = `${l.size}px '${l.font}', ${UI_FONT}`;
+    ctx.lineWidth = 5; ctx.strokeStyle = l.border; ctx.fillStyle = l.color;
+    const lines = wrapText(l.text, W - 120);
+    lines.forEach((t, i) => { const y = l.y + i * l.size * 1.1; ctx.strokeText(t, W / 2 + l.x, y); ctx.fillText(t, W / 2 + l.x, y); });
+  }
+  ctx.restore();
+}
+function wrapText(text, maxW) {
+  const out = []; let line = '';
+  for (const w of String(text).split(' ')) {
+    const t = line ? line + ' ' + w : w;
+    if (line && ctx.measureText(t).width > maxW) { out.push(line); line = w; } else line = t;
+  }
+  out.push(line); return out;
+}
+// Videos are drawn into the game canvas, so they always fit the game screen.
+function drawVideo() {
+  const v = $('video');
+  if (!v.src || v.readyState < 2 || !v.videoWidth) return;
+  const k = Math.min(W / v.videoWidth, H / v.videoHeight), w = v.videoWidth * k, h = v.videoHeight * k;
+  ctx.drawImage(v, (W - w) / 2, (H - h) / 2, w, h);
+}
+
 function playVideo(name) {
   const p = findFile('videos/' + name, ['.mp4']) || findFile('videos/' + name.replace(/\.mp4$/, ''), ['.mp4']);
   if (!p) return;
-  const v = $('video'); v.src = url(p); v.style.display = 'block'; v.muted = false;
+  const v = $('video'); v.src = url(p); v.muted = false;
   v.onended = hideVideo; v.play().catch(() => { v.muted = true; v.play().catch(hideVideo); });
 }
-function hideVideo() { const v = $('video'); v.pause(); v.removeAttribute('src'); v.style.display = 'none'; }
+function hideVideo() { const v = $('video'); v.pause(); v.removeAttribute('src'); v.load(); }
 
 // ---------------------------------------------------------------- main loop
 function frame(now) {
   const dt = Math.min(100, now - lastFrame); lastFrame = now;
+  fpsCount++; if (now - fpsAt > 1000) { if (G && location.hash.includes('fps')) $('fps').textContent = fpsCount + ' FPS'; fpsCount = 0; fpsAt = now; }
   requestAnimationFrame(frame);
+  if (!G) return;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-  if (!G) return;
   const g = G;
   if (g.state === 'countdown') {
     const left = g.startAt - now;
@@ -859,6 +951,8 @@ function render(g, dt) {
   // Game camera.
   ctx.save();
   ctx.translate(W / 2, H / 2); ctx.scale(cam.zoom, cam.zoom); ctx.translate(-W / 2, -H / 2);
+  const hw = W / 2 / cam.zoom, hh = H / 2 / cam.zoom;
+  cam.view = { l: W / 2 - hw, r: W / 2 + hw, t: H / 2 - hh, b: H / 2 + hh };
   for (const it of g.stage.items) {
     if (it.kind === 'chars') {
       for (const sl of g.strumLines) if (sl.posKey === it.key) for (const ch of sl.chars) ch.draw(ctx, cam);
@@ -869,6 +963,7 @@ function render(g, dt) {
   if (g.cover.alpha > 0) { ctx.save(); ctx.globalAlpha = g.cover.alpha; ctx.fillStyle = g.cover.color; ctx.fillRect(0, 0, W, H); ctx.restore(); }
   if (g.bars.size > 0) { const h = g.bars.size * H / 2; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, h); ctx.fillRect(0, H - h, W, h); }
 
+  drawVideo(g); // the mod puts its video camera just under the HUD
   // HUD camera.
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, g.camHUD.alpha));
@@ -877,10 +972,7 @@ function render(g, dt) {
   drawHealth(g);
   drawPopups(g, dt);
   ctx.restore();
-  if (g.lyrics) {
-    ctx.save(); ctx.font = '32px VCR, monospace'; ctx.textAlign = 'center'; ctx.lineWidth = 5; ctx.strokeStyle = '#000'; ctx.fillStyle = g.lyricColor;
-    ctx.strokeText(g.lyrics, W / 2, H - 170); ctx.fillText(g.lyrics, W / 2, H - 170); ctx.restore();
-  }
+  drawLyrics(g, dt);
   drawFlashes(g, dt, true);
   if (g.countPop) {
     const c = g.countPop; c.t += dt; const a = 1 - c.t / 500;
@@ -931,11 +1023,11 @@ function drawStrumLine(g, sl) {
           ctx.save(); ctx.globalAlpha = n.missed ? 0.3 : 0.6;
           const bodyLen = Math.max(0, len - endH);
           const bodyTop = opts.down ? top + endH : top;
-          if (bodyLen > 0) ctx.drawImage(skin.img, hp.x, hp.y, hp.w, hp.h, sx - w / 2, bodyTop, w, bodyLen);
+          if (bodyLen > 0) ctx.drawImage(skin.img, hp.x * skin.kk, hp.y * skin.kk, hp.w * skin.kk, hp.h * skin.kk, sx - w / 2, bodyTop, w, bodyLen);
           if (he) {
             ctx.translate(sx, opts.down ? top + endH / 2 : top + bodyLen + endH / 2);
             if (opts.down) ctx.scale(1, -1);
-            ctx.drawImage(skin.img, he.x, he.y, he.w, he.h, -w / 2, -endH / 2, w, Math.min(endH, len));
+            ctx.drawImage(skin.img, he.x * skin.kk, he.y * skin.kk, he.w * skin.kk, he.h * skin.kk, -w / 2, -endH / 2, w, Math.min(endH, len));
           }
           ctx.restore();
         }
@@ -947,8 +1039,7 @@ function drawStrumLine(g, sl) {
     const f = ns.anims.n && ns.anims.n.frames[0]; if (!f) continue;
     ctx.save(); if (n.missed) ctx.globalAlpha = 0.3;
     if (/Ghost/i.test(n.type)) ctx.globalAlpha *= 0.4;
-    if (/Horror|Shoot/i.test(n.type)) ctx.filter = 'hue-rotate(160deg) saturate(2)';
-    ctx.drawImage(skin.img, f.x, f.y, f.w, f.h, sx - f.fw * scale / 2 - f.fx * scale, y - f.fh * scale / 2 - f.fy * scale, f.w * scale, f.h * scale);
+    ctx.drawImage(skin.img, f.x * skin.kk, f.y * skin.kk, f.w * skin.kk, f.h * skin.kk, sx - f.fw * scale / 2 - f.fx * scale, y - f.fh * scale / 2 - f.fy * scale, f.w * scale, f.h * scale);
     ctx.restore();
   }
 }
@@ -972,7 +1063,7 @@ function drawHealth(g) {
   };
   icon(oc, false, frac > 0.8); icon(pc, true, frac < 0.2);
   const acc = g.hits + g.misses ? (g.accSum / (g.hits + g.misses) * 100).toFixed(2) + '%' : '?';
-  ctx.font = '20px VCR, monospace'; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.fillStyle = '#fff';
+  ctx.font = `700 19px ${UI_FONT}`; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.fillStyle = '#fff';
   const txt = `Score: ${g.score} | Misses: ${g.misses} | Accuracy: ${acc}${opts.bot ? ' | BOTPLAY' : ''}`;
   ctx.strokeText(txt, W / 2, y + 50); ctx.fillText(txt, W / 2, y + 50);
 }
