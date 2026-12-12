@@ -116,8 +116,11 @@ function resolveScriptClass(g, path, name) {
   return undefined;
 }
 
+// Scripts whose shader effects the web port can draw (shaders.js) see "gameplay shaders" switched on.
+const SHADER_SCRIPTS = /data\/stages\/a\.hx$/;
 function scriptGlobal(g, it, name) {
   if (it.shared && it.shared.has(name)) return it.shared.get(name);
+  if (name === 'Options' && it && SHADER_SCRIPTS.test(it.path || '')) return Object.assign(Object.create(Options), { gameplayShaders: true });
   const ps = g.ps;
   if (name in PS_FIELDS) return ps[name];
   if (it && it.stageRef && it.stageRef.byName[name]) return it.stageRef.byName[name];
@@ -140,6 +143,7 @@ function scriptGlobal(g, it, name) {
     case 'state': case 'game': case 'instance': return ps;
     case 'stage': return g.stageApi;
     case '__script__': return { path: it.path };
+    case 'saveSongScore': return () => ps.saveSongScore();
     default: return undefined;
   }
 }
@@ -180,7 +184,9 @@ function buildPlayStateProxy(g) {
   };
   const ps = {
     add: (o) => scriptGlobal(g, null, 'add')(o), insert: (i, o) => scriptGlobal(g, null, 'insert')(i, o), remove: (o) => scriptGlobal(g, null, 'remove')(o),
-    startCountdown() {}, endSong() { endSong(true); }, gameOver() { if (!opts.nofail) endSong(false); }, pauseGame() { pauseGame(); },
+    startCountdown() {}, endSong() { endSong(true); },
+    // Some songs end by switching to a cutscene screen themselves, after saving like a finished song.
+    saveSongScore() { markCleared(g); saveHighscore(g, true); }, gameOver() { if (!opts.nofail) endSong(false); }, pauseGame() { pauseGame(); },
     executeEvent: (e) => runEvent(g, e), getStrumlineCamera: () => g.camHUD, moveCamera() {}, updateRatingStuff() {}, openSubState() {}, closeSubState() {},
     forEachAlive: (f) => g.members.forEach((m) => safeCall(f, m)), forEach: (f) => g.members.forEach((m) => safeCall(f, m)), isAlive: true,
     callOnScripts: (n, a) => callScripts(n, ...(a || [])),

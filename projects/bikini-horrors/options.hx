@@ -152,6 +152,6 @@ function update(elapsed:Float) {
     if (controls.BACK) {
         leaving = true;
         FlxG.sound.play(Paths.sound('menu/cancel'));
-        FlxG.switchState(new ModState("BHTitleState"));
+        if (!WebOptions.backToSong()) FlxG.switchState(new ModState("BHTitleState"));
     }
 }

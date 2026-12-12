@@ -367,6 +367,7 @@ FlxSprite.__new = (...a) => new FlxSprite(...a);
 const _spriteDraw = Sprite.prototype.draw;
 Sprite.prototype.draw = function (c, cam) {
   if (!this.visible || this.exists === false || this.alpha <= 0) return;
+  if (this._shader && typeof drawShaderSprite === 'function' && drawShaderSprite(this, c, cam)) return;
   if (this.solid) {
     const s = this.solid;
     const px = this.x - (cam ? cam.scroll.x * this.scrollX : 0) - this.offX, py = this.y - (cam ? cam.scroll.y * this.scrollY : 0) - this.offY;
@@ -431,7 +432,9 @@ class FlxText extends Sprite {
   get width() { return this.measure().w * Math.abs(this.sx); } set width(v) {}
   get height() { return this.measure().h * Math.abs(this.sy); } set height(v) {}
   get frameWidth() { return this.measure().w; } get frameHeight() { return this.measure().h; }
-  get textField() { return this; } set textField(v) {} // a script writes it by mistake; Haxe ignores that
+  get textField() { return this; } set textField(v) {}
+  get defaultTextFormat() { return this._fmt || (this._fmt = { leading: 0, size: this.size, bold: false, italic: false, align: null }); } set defaultTextFormat(v) { this._fmt = v; }
+  setTextFormat() {} // a script writes it by mistake; Haxe ignores that
   updateHitbox() { this.offX = 0; this.offY = 0; }
   draw(c, cam) {
     if (!this.visible || this.exists === false || this.alpha <= 0 || this.text === '') return;
@@ -591,6 +594,7 @@ class FlxSound {
 
 // ------------------------------------------------------------ FlxG and friends
 const keyState = { down: new Set(), pressed: new Set(), released: new Set() };
+let CAM_OWNER = null;
 document.addEventListener('keydown', (e) => { if (!e.repeat) keyState.pressed.add(e.code); keyState.down.add(e.code); });
 document.addEventListener('keyup', (e) => { keyState.down.delete(e.code); keyState.released.add(e.code); });
 const DIGIT_WORDS = ['ZERO', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE'];
@@ -603,11 +607,12 @@ const saveData = (() => { let d = {}; try { d = JSON.parse(localStorage.getItem(
 const FlxG = {
   width: W, height: H, elapsed: 1 / 60, timeScale: 1, autoPause: false, fullscreen: false, drawFramerate: 60, updateFramerate: 60,
   get camera() { return G && G.camGame; },
+  // While the mod's pause menu is open, its cameras belong to it, not to the paused song.
   cameras: {
-    get list() { return G ? G.cameras : []; },
-    add(cam, defaultDraw) { if (cam) cam.defaultDraw = defaultDraw !== false; if (G && !G.cameras.includes(cam)) G.cameras.push(cam); return cam; },
-    insert(cam, pos, defaultDraw) { if (!G) return cam; G.cameras = G.cameras.filter((c) => c !== cam); G.cameras.splice(pos < 0 ? G.cameras.length : pos, 0, cam); return cam; },
-    remove(cam, destroy) { if (G) G.cameras = G.cameras.filter((c) => c !== cam); },
+    get list() { const o = CAM_OWNER || G; return o ? o.cameras : []; },
+    add(cam, defaultDraw) { const o = CAM_OWNER || G; if (cam) cam.defaultDraw = defaultDraw !== false; if (o && !o.cameras.includes(cam)) o.cameras.push(cam); return cam; },
+    insert(cam, pos, defaultDraw) { const o = CAM_OWNER || G; if (!o) return cam; o.cameras = o.cameras.filter((c) => c !== cam); o.cameras.splice(pos < 0 ? o.cameras.length : pos, 0, cam); return cam; },
+    remove(cam, destroy) { const o = CAM_OWNER || G; if (o) o.cameras = o.cameras.filter((c) => c !== cam); },
     reset() {},
     get defaults() { return G ? G.cameras.filter((c) => c === G.camGame || (G.isMenu && c.defaultDraw)) : []; },
     setDefaultDrawTarget(cam, v) { if (cam) cam.defaultDraw = !!v; },
@@ -712,7 +717,12 @@ const SYNC_TEXT = new Map();
 const Options = { downscroll: false, gameplayShaders: false, flashingMenu: true, lowMemoryMode: false, antialiasing: true, ghostTapping: true, camZoomOnBeat: true, naughtyness: true, splashesEnabled: false, autoPause: true, songOffset: 0 };
 Object.defineProperty(Options, 'downscroll', { get: () => !!opts.down });
 // Shaders can't run on a 2D canvas: scripts get an object that accepts any setting and does nothing.
-function shaderStub(name) { const s = { name, __shader: true, setFloat() {}, setInt() {}, setBool() {}, setFloatArray() {}, hset() {}, hget() { return null; } }; return new Proxy(s, { get: (t, k) => (k in t ? t[k] : (k === 'data' ? new Proxy({}, { get: () => ({ value: [0] }) }) : 0)), set: (t, k, v) => { t[k] = v; return true; } }); }
+// CustomShader: keeps the values scripts set (shaders.js runs the few it knows; the rest do nothing).
+function shaderStub(name) {
+  const s = { name: String(name), __shader: true, __data: {}, setFloat(k, v) { s[k] = v; }, setInt(k, v) { s[k] = v; }, setBool(k, v) { s[k] = v; }, setFloatArray(k, v) { s[k] = v; }, hset(k, v) { s[k] = v; }, hget(k) { return s[k] === undefined ? null : s[k]; } };
+  const data = new Proxy({}, { get: (t, k) => s.__data[k] || (s.__data[k] = { value: [0] }) });
+  return new Proxy(s, { get: (t, k) => (k in t ? t[k] : (k === 'data' ? data : 0)), set: (t, k, v) => { t[k] = v; return true; } });
+}
 const CustomShader = { __new: (n) => shaderStub(n) };
 const FunkinShader = CustomShader;
 const WindowUtils = { winTitle: '', resetTitle() {}, set prefix(v) {}, get prefix() { return ''; } };
@@ -780,8 +790,9 @@ const SCRIPT_CLASSES = {
   StringMap: Map, IntMap: Map, ObjectMap: Map, Map, Array, String, Int: Number, Float: Number, Bool: Boolean, Dynamic: Object,
   FlxAtlasFrames: { fromSparrow: (img) => Paths.getSparrowAtlas(String(img).replace(/^images\//, '')) }, FlxGraphic: { fromAssetKey: (k) => k },
   Highscore: { getScore: () => 0 }, FunkinSave: { getSongHighscore: () => ({ score: 0, accuracy: 0, misses: 0 }), save: () => {}, flush: () => {} },
-  MusicBeatState: { skipTransIn: false, skipTransOut: false }, ModState: function () { return {}; }, ModSubState: function () { return {}; }, MainMenuState: function () { return {}; }, FreeplayState: function () { return {}; }, StoryMenuState: function () { return {}; },
-  PauseSubState: function () { return {}; }, GameOverSubstate: function () { return {}; }, TitleState: function () { return {}; }, CoolUtil: { coolTextFile: () => [], playMenuSong() {}, playMusic() {}, getSizeString: () => '' },
+  MusicBeatState: { skipTransIn: false, skipTransOut: false }, ModState: { __new: (name, data) => ({ __modState: String(name), data }) }, ModSubState: { __new: (name, data) => ({ __modSub: String(name), data }) },
+  MainMenuState: { __new: () => ({ __state: 'MainMenuState' }) }, FreeplayState: { __new: () => ({ __state: 'FreeplayState' }) }, StoryMenuState: { __new: () => ({ __state: 'StoryMenuState' }) },
+  PauseSubState: function () { return {}; }, GameOverSubstate: function () { return {}; }, TitleState: { __new: () => ({ __state: 'TitleState' }) }, CoolUtil: { coolTextFile: () => [], playMenuSong() {}, playMusic() {}, getSizeString: () => '' },
   NativeAPI: { allocConsole() {}, setDarkMode() {} }, Application: { current: { window: appWindow } }, Lib: { application: { window: appWindow }, current: { stage: FlxG.stage } },
   Character: { __new: (x, y, name, isPlayer) => makeScriptCharacter(x, y, name, isPlayer) },
   Note: function () {}, StrumLine: function () {}, Strum: function () {}, Stage: null, Interp: null, Script: null, Http: { __new: () => ({ request() {}, onData: null, onError: null }) },

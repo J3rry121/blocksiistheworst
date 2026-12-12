@@ -113,6 +113,12 @@ const WebOptions = {
   waitKey(i) { WebOptions.waitingLane = i; WebOptions.cancelled = false; },
   waiting: () => WebOptions.waitingLane != null,
   resetKeys() { delete opts.keys; saveOpts(); applyKeyBinds(); },
+  // Opened from a song's pause menu: going back returns to that song.
+  backToSong() {
+    const r = MENU.returnSong; if (!r) return false;
+    MENU.returnSong = null; MENU_PLAYSTATE.loadSong(r.id, r.diff); MENU.pending = { __playState: true };
+    return true;
+  },
   waitingLane: null, cancelled: false,
 };
 window.addEventListener('keydown', (e) => {
@@ -180,7 +186,10 @@ function makeStateSelf(c) {
     scriptName: c.name,
   };
 }
-function menuAdd(c, o) { if (o != null && !c.members.includes(o)) c.members.push(o); return o; }
+function menuAdd(c, o) {
+  if (o != null && !c.members.includes(o)) { if (c.subCams && c.subCams.length && !o.cameras) o.cameras = c.subCams.slice(); c.members.push(o); }
+  return o;
+}
 function menuInsert(c, i, o) { if (o == null) return o; c.members = c.members.filter((m) => m !== o); c.members.splice(Math.max(0, Math.min(i, c.members.length)), 0, o); return o; }
 function menuRemove(c, o) { c.members = c.members.filter((m) => m !== o); return o; }
 
@@ -591,3 +600,93 @@ document.querySelectorAll('#menuPad button').forEach((b) => {
   b.addEventListener('touchstart', down); b.addEventListener('touchend', up); b.addEventListener('touchcancel', up);
   b.addEventListener('mousedown', down); b.addEventListener('mouseup', up); b.addEventListener('mouseleave', (e) => { if (keyState.down.has(k)) up(e); });
 });
+
+// ------------------------------------------------------------ the mod's own pause menu (data/states/pauseMenu.hx)
+// In Codename it is a PauseSubState script: it builds the menu in create(event) and calls selectOption().
+const PAUSE_OPTIONS = ['Resume', 'Restart Song', 'Change Controls', 'Change Options', 'Exit to menu'];
+function pauseScriptName() {
+  const set = SCRIPT_CLASSES.PauseSubState && SCRIPT_CLASSES.PauseSubState.script;
+  const n = set ? String(set).replace(/^.*\//, '').replace(/\.hx$/, '') : 'pauseMenu';
+  return findFile('data/states/' + n, ['.hx']) ? n : null;
+}
+function openScriptPause(g) {
+  if (MENU.mode !== 'mod') return false;
+  const name = pauseScriptName(); if (!name) return false;
+  const shot = document.createElement('canvas'); shot.width = W; shot.height = H;
+  shot.getContext('2d').drawImage(document.getElementById('game'), 0, 0, W, H);
+  const pc = newMenuCtx(name, null);
+  Object.assign(pc, { isPause: true, song: g, shot, curSelected: 0, options: PAUSE_OPTIONS.slice(), subCams: null });
+  pc.camGame.bgColor = 0;
+  g.pauseMenu = pc;
+  (async () => {
+    if (!(saveData.loadedSongDescs instanceof Map)) {
+      const p = findFile('data/config/pauseDesc', ['.json']); const j = p ? await fetchJSON(p).catch(() => null) : null;
+      saveData.loadedSongDescs = new Map(Object.entries(j || {}));
+    }
+    const loaded = await loadMenuScript(name).catch(() => null);
+    if (g.pauseMenu !== pc) return;
+    if (!loaded) { g.pauseMenu = null; $('pause').classList.remove('hidden'); return; }
+    CAM_OWNER = pc;
+    try {
+      const it = makePauseInterp(pc, loaded.path);
+      const ast = HScript.parse(loaded.src, loaded.path);
+      pc.scripts.unshift({ it, path: loaded.path });
+      it.run(ast);
+      const ev = { options: pc.options, cancelled: false, cancel() { this.cancelled = true; }, preventDefault() { this.cancelled = true; } };
+      callIn(pc.scripts, 'create', [ev]); callIn(pc.scripts, 'postCreate', []);
+    } catch (e) { reportScriptError(new Error(loaded.path + ': ' + e.message)); } finally { CAM_OWNER = null; }
+    pc.ready = true;
+  })();
+  return true;
+}
+function makePauseInterp(pc, path) {
+  const it = new HScript.Interp((n) => pauseGlobal(pc, it, n), (p, n) => (n === 'PlayState' ? pc.song.psClass : resolveMenuClass(p, n)));
+  it.path = path; it.thisObj = pc.self; it.shared = MENU.shared;
+  it.globalSet = (n, v) => {
+    if (n === 'curSelected') { pc.curSelected = +v || 0; return true; }
+    if (n === 'cameras') { pc.subCams = Array.isArray(v) ? v : null; return true; }
+    if (MENU.shared.has(n)) { MENU.shared.set(n, v); return true; }
+    return false;
+  };
+  return it;
+}
+function pauseGlobal(pc, it, n) {
+  switch (n) {
+    case 'curSelected': return pc.curSelected;
+    case 'cameras': return pc.subCams || [];
+    case 'menuItems': return pc.options;
+    case 'selectOption': return () => pauseSelect(pc);
+    case 'close': return () => resumeGame();
+    case 'PlayState': return pc.song.psClass;
+    case 'game': return pc.song.ps;
+    default: return menuGlobal(pc, it, n);
+  }
+}
+function pauseSelect(pc) {
+  const g = pc.song; if (G !== g || g.pauseMenu !== pc) return;
+  const opt = pc.options[pc.curSelected] || 'Resume';
+  if (/^resume/i.test(opt)) resumeGame();
+  else if (/restart/i.test(opt)) restartSong();
+  else if (/controls|options/i.test(opt)) { MENU.returnSong = { id: g.song.id, diff: g.diff }; MENU.pending = { __modState: 'OptionsMenu' }; }
+  else backToMenu();
+}
+function pauseFrame(g, dt) {
+  const pc = g.pauseMenu;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+  ctx.drawImage(pc.shot, 0, 0);
+  if (!pc.ready) return;
+  const sec = dt / 1000; FlxG.elapsed = sec;
+  CAM_OWNER = pc;
+  try {
+    updateMenuCtx(pc, sec, dt);
+    updateFlx(sec);
+    for (const cam of pc.cameras) cam.updateFx(dt);
+    if (g.pauseMenu === pc) renderMenu(pc, dt);
+  } catch (e) { showError(e); } finally { CAM_OWNER = null; }
+}
+function closeScriptPause(g) {
+  const pc = g.pauseMenu; if (!pc) return;
+  g.pauseMenu = null;
+  CAM_OWNER = pc;
+  try { callIn(pc.scripts, 'destroy'); } finally { CAM_OWNER = null; }
+}
