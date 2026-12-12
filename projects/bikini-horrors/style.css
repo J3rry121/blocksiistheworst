@@ -59,3 +59,8 @@ button { font: inherit; cursor: pointer; }
 
 #fps { position: absolute; left: .6cqw; top: .6cqh; font-size: 1.6cqh; opacity: .6; z-index: 6; pointer-events: none; }
 #touch { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(4, 1fr); z-index: 2; }
+#gameMenuBtn { align-self: flex-start; margin: .5cqh 0 1cqh; font-size: 1.8cqh; padding: .6cqh 1.4cqw; border: 0; border-radius: 999px; background: rgba(255,255,255,.15); color: #fff; cursor: pointer; }
+#gameMenuBtn:hover { background: rgba(255,255,255,.28); }
+#menuPad { position: absolute; right: 1cqw; bottom: 1.5cqh; display: grid; grid-template-columns: repeat(6, auto); gap: .8cqw; z-index: 5; }
+#menuPad button { min-width: 7cqh; height: 7cqh; font-size: 2.6cqh; border: 0; border-radius: 1.2cqh; background: rgba(0,0,0,.45); color: #fff; touch-action: none; }
+#menuPad button:active { background: rgba(255,255,255,.35); }

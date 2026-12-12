@@ -242,7 +242,7 @@ Object.defineProperties(Sprite.prototype, {
   height: { get() { return this._h != null ? this._h : this.baseH * Math.abs(this.sy); }, set(v) { this._h = v; } },
   antialiasing: { get() { return this.smooth; }, set(v) { this.smooth = !!v; } },
   frames: { get() { return this.atlas; }, set(a) { this.setAtlas(a); } },
-  graphic: { get() { return this.atlas ? { width: this.atlas.img.width, height: this.atlas.img.height, bitmap: this.atlas.img } : null; } },
+  graphic: { get() { return this.atlas ? { width: this.atlas.w || (this.atlas.img ? this.atlas.img.width : 0), height: this.atlas.h || (this.atlas.img ? this.atlas.img.height : 0), bitmap: this.atlas.img } : null; } },
   pixels: { get() { return this.graphic; } },
   camera: { get() { return this.cameras ? this.cameras[0] : (G && G.camGame); }, set(c) { this.cameras = [c]; } },
   exists: { get() { return this._exists !== false; }, set(v) { this._exists = v; } },
@@ -268,7 +268,7 @@ Object.assign(Sprite.prototype, {
       if (animated && fw > 0) atlas = gridAtlas(atlas, fw, fh || atlas.img.height);
       this.setAtlas(atlas);
     };
-    const now = syncAtlas(key);
+    const now = syncAtlas(key) || sizedAtlas(key);
     if (now) set(now); else assetAtlas(key).then(set);
     return this;
   },
@@ -301,7 +301,7 @@ Object.assign(Sprite.prototype, {
   isAnimFinished() { return this.finished; },
   hasAnimation(n) { return !!this.anims[n]; },
   addAnim(name, prefix, fps, loop, offX, offY, indices) { return this._addAnim(name, prefix, fps, loop, offX, offY, indices); },
-  addOffset(name, x = 0, y = 0) { if (this.anims[name]) { this.anims[name].offX = x; this.anims[name].offY = y; } },
+  addOffset(name, x = 0, y = 0) { if (this.anims[name]) { this.anims[name].offX = x; this.anims[name].offY = y; } else (this._pendOff || (this._pendOff = {}))[name] = [x, y]; },
   kill() { this.exists = false; this.alive = false; }, revive() { this.exists = true; this.alive = true; },
   destroy() { this.exists = false; this.destroyed = true; },
   updateHitbox() { this._w = this._h = null; const fw = this.frameWidth, fh = this.frameHeight; this.offX = -0.5 * (fw * this.sx - fw); this.offY = -0.5 * (fh * this.sy - fh); },
@@ -314,10 +314,24 @@ Sprite.prototype._addAnim = _origAddAnim;
 
 // A sprite sheet cut into equal cells (loadGraphic with animated=true).
 function gridAtlas(atlas, fw, fh) {
-  const k = atlas.kk || 1; const iw = Math.round(atlas.img.width / k), ih = Math.round(atlas.img.height / k);
+  const iw = atlas.w || Math.round(atlas.img.width / (atlas.kk || 1)), ih = atlas.h || Math.round(atlas.img.height / (atlas.kk || 1));
+  fh = fh || ih;
   const frames = [];
   for (let y = 0; y + fh <= ih; y += fh) for (let x = 0; x + fw <= iw; x += fw) frames.push({ name: '', x, y, w: fw, h: fh, fx: 0, fy: 0, fw, fh });
-  return { img: atlas.img, frames, k: 1, kk: atlas.kk };
+  return { get img() { return atlas.img; }, frames, k: 1, get kk() { return atlas.kk; }, w: iw, h: ih };
+}
+// A plain image whose size is known (dims.json) can be laid out at once and drawn when it arrives.
+let DIMS = {};
+const SIZED = new Map();
+function sizedAtlas(p) {
+  const key = normImgPath(p);
+  if (SIZED.has(key)) return SIZED.get(key);
+  const f = findImage(key); const d = f && DIMS[f];
+  if (!d || findFile(key, ['.xml'])) return null;
+  const a = { img: null, kk: 1, w: d[0], h: d[1], pending: true, frames: [{ name: '', x: 0, y: 0, w: d[0], h: d[1], fx: 0, fy: 0, fw: d[0], fh: d[1] }] };
+  SIZED.set(key, a);
+  assetAtlas(key).then((real) => { if (!real) return; a.img = real.img; a.kk = real.kk; a.pending = false; });
+  return a;
 }
 
 // Synchronous atlas access: scripts expect images to be ready at once, so songs preload them.
@@ -361,6 +375,7 @@ Sprite.prototype.draw = function (c, cam) {
     c.fillStyle = colorCss(col); c.fillRect(-ox, -oy, s.w, s.h); c.restore();
     return;
   }
+  if (this.atlas && !this.atlas.img) return; // still loading
   if (this.flipY) { c.save(); /* rare: flip around sprite centre */ const cy = this.y - (cam ? cam.scroll.y * this.scrollY : 0) + this.height / 2; c.translate(0, cy); c.scale(1, -1); c.translate(0, -cy); _spriteDraw.call(this, c, cam); c.restore(); return; }
   if (this.color != null && (this.color >>> 0) !== 0xFFFFFFFF && this.atlas) { drawTinted(this, c, cam); return; }
   _spriteDraw.call(this, c, cam);
@@ -372,7 +387,7 @@ function tintColor(a, b) {
 // Colour tint: multiply the frame by the colour on a small scratch canvas.
 const tintCanvas = document.createElement('canvas'); const tintCtx = tintCanvas.getContext('2d');
 function drawTinted(spr, c, cam) {
-  const f = spr.frame; if (!f) return;
+  const f = spr.frame; if (!f || !spr.atlas.img) return;
   const k = spr.atlas.kk || 1, w = Math.max(1, Math.ceil(f.w * k)), h = Math.max(1, Math.ceil(f.h * k));
   if (tintCanvas.width < w) tintCanvas.width = w; if (tintCanvas.height < h) tintCanvas.height = h;
   tintCtx.globalCompositeOperation = 'copy'; tintCtx.drawImage(spr.atlas.img, f.x * k, f.y * k, w, h, 0, 0, w, h);
@@ -427,8 +442,9 @@ class FlxText extends Sprite {
     const border = this.borderStyle && this.borderStyle !== 'none' && ((this.borderColor >>> 24) & 255) > 0;
     m.ls.forEach((l, i) => {
       const y = 2 + i * this.size * 1.2;
-      if (border) { c.lineJoin = 'round'; c.lineWidth = Math.max(1, this.borderSize) * 2; c.strokeStyle = colorCss(this.borderColor); c.strokeText(l, ax, y); }
-      c.fillStyle = colorCss(this.color); c.fillText(l, ax, y);
+      if (border && this.borderStyle === 'shadow') { const o = Math.max(1, this.borderSize); c.fillStyle = colorCss(this.borderColor); c.fillText(l, ax + o, y + o); }
+      else if (border) { c.lineJoin = 'round'; c.lineWidth = Math.max(1, this.borderSize) * 2; c.strokeStyle = colorCss(this.borderColor); c.strokeText(l, ax, y); }
+      c.fillStyle = colorCss(((this.color >>> 0) | 0xFF000000) >>> 0); c.fillText(l, ax, y); // text colour ignores alpha, like Flixel
     });
     c.restore();
   }
@@ -558,7 +574,7 @@ class FlxSound {
     n.onended = () => { if (this.node === n) { this.playing = false; if (this.onComplete) safeCall(this.onComplete); } };
     return this;
   }
-  stop() { if (this.node) { try { this.node.onended = null; this.node.stop(); } catch (e) { /* stopped */ } } this.node = null; this.playing = false; return this; }
+  stop() { this.wantPlay = false; if (this.node) { try { this.node.onended = null; this.node.stop(); } catch (e) { /* stopped */ } } this.node = null; this.playing = false; return this; }
   pause() { if (this.playing) { this.offset = this.time; this.stop(); this.paused = true; } }
   resume() { if (this.paused) { this.paused = false; this.play(true, this.offset); } }
   fadeIn(d = 1, from = 0, to = 1) { this.volume = from; if (!this.playing) this.play(); FlxTween.tween(this, { volume: to }, d); return this; }
@@ -574,20 +590,24 @@ class FlxSound {
 const keyState = { down: new Set(), pressed: new Set(), released: new Set() };
 document.addEventListener('keydown', (e) => { if (!e.repeat) keyState.pressed.add(e.code); keyState.down.add(e.code); });
 document.addEventListener('keyup', (e) => { keyState.down.delete(e.code); keyState.released.add(e.code); });
-const keyName = (code) => code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Arrow/, '').toUpperCase();
+const DIGIT_WORDS = ['ZERO', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE'];
+const keyName = (code) => { const d = /^(?:Digit|Numpad)(\d)$/.exec(code); if (d) return DIGIT_WORDS[+d[1]]; return code.replace(/^Key/, '').replace(/^Arrow/, '').toUpperCase(); };
 const keyProxy = (set) => new Proxy({}, { get: (t, k) => { k = String(k).toUpperCase(); if (k === 'ANY') return set.size > 0; for (const c of set) if (keyName(c) === k || (k === 'SPACE' && c === 'Space') || (k === 'ENTER' && c === 'Enter') || (k === 'ESCAPE' && c === 'Escape') || (k === 'SHIFT' && /Shift/.test(c)) || (k === 'CONTROL' && /Control/.test(c))) return true; return false; } });
-const saveData = (() => { let d = {}; try { d = JSON.parse(localStorage.getItem('bh-save') || '{}'); } catch (e) { d = {}; } return d; })();
-if (!Array.isArray(saveData.clearedSongs)) saveData.clearedSongs = [];
+// Saves can hold Haxe maps; keep them as maps across reloads.
+const saveReplacer = (k, v) => (v instanceof Map ? { __map: [...v.entries()] } : v);
+const saveReviver = (k, v) => (v && typeof v === 'object' && Array.isArray(v.__map) ? new Map(v.__map) : v);
+const saveData = (() => { let d = {}; try { d = JSON.parse(localStorage.getItem('bh-save') || '{}', saveReviver); } catch (e) { d = {}; } return d; })();
 const FlxG = {
   width: W, height: H, elapsed: 1 / 60, timeScale: 1, autoPause: false, fullscreen: false, drawFramerate: 60, updateFramerate: 60,
   get camera() { return G && G.camGame; },
   cameras: {
     get list() { return G ? G.cameras : []; },
-    add(cam, defaultDraw) { if (G && !G.cameras.includes(cam)) G.cameras.push(cam); return cam; },
+    add(cam, defaultDraw) { if (cam) cam.defaultDraw = defaultDraw !== false; if (G && !G.cameras.includes(cam)) G.cameras.push(cam); return cam; },
     insert(cam, pos, defaultDraw) { if (!G) return cam; G.cameras = G.cameras.filter((c) => c !== cam); G.cameras.splice(pos < 0 ? G.cameras.length : pos, 0, cam); return cam; },
     remove(cam, destroy) { if (G) G.cameras = G.cameras.filter((c) => c !== cam); },
-    reset() {}, setDefaultDrawTarget() {},
-    get defaults() { return G ? [G.camGame] : []; },
+    reset() {},
+    get defaults() { return G ? G.cameras.filter((c) => c === G.camGame || (G.isMenu && c.defaultDraw)) : []; },
+    setDefaultDrawTarget(cam, v) { if (cam) cam.defaultDraw = !!v; },
   },
   random: {
     int: (a = 0, b = 2147483647, ex) => { let v; let n = 0; do { v = a + Math.floor(Math.random() * (b - a + 1)); } while (ex && ex.includes(v) && n++ < 100); return v; },
@@ -600,20 +620,43 @@ const FlxG = {
     volume: 1, muted: false, list: [],
     play(path, volume = 1, looped = false, group, autoDestroy, onComplete) { const s = new FlxSound(path && path.__path || path, volume, looped); s.onComplete = onComplete; s.play(); FlxG.sound.list.push(s); return s; },
     load(path, volume = 1, looped = false) { const s = new FlxSound(path, volume, looped); FlxG.sound.list.push(s); return s; },
-    playMusic() {},
-    get music() { return G ? G.musicProxy : null; },
+    _music: null,
+    playMusic(path, volume = 1, looped = true) {
+      if (FlxG.sound._music) FlxG.sound._music.stop();
+      const m = new FlxSound(path && path.__path || path, volume, looped); m.assetPath = String(path); m.persist = true; m.play();
+      FlxG.sound._music = m; return m;
+    },
+    get music() { return G && !G.isMenu ? G.musicProxy : FlxG.sound._music; },
+    set music(v) { FlxG.sound._music = v; },
     pause() {}, resume() {}, destroy() {},
   },
   keys: { get justPressed() { return keyProxy(keyState.pressed); }, get pressed() { return keyProxy(keyState.down); }, get justReleased() { return keyProxy(keyState.released); }, anyJustPressed: (a) => a.some((k) => keyProxy(keyState.pressed)[k]) },
-  mouse: { x: 0, y: 0, screenX: 0, screenY: 0, justPressed: false, pressed: false, visible: true, wheel: 0, overlaps: () => false, getScreenPosition: () => new FlxPoint() },
-  save: { data: saveData, flush: () => localStorage.setItem('bh-save', JSON.stringify(saveData)), bind() {} },
+  mouse: {
+    x: 0, y: 0, screenX: 0, screenY: 0, justPressed: false, pressed: false, justReleased: false, justPressedRight: false, pressedRight: false, visible: true, wheel: 0, enabled: true, useSystemCursor: true,
+    deltaX: 0, deltaY: 0, justMoved: false,
+    load() {}, unload() {},
+    getScreenPosition(cam, p) { p = p || new FlxPoint(); return p.set(this.screenX, this.screenY); },
+    getWorldPosition(cam, p) { p = p || new FlxPoint(); return p.set(this.x, this.y); },
+    getPosition(p) { p = p || new FlxPoint(); return p.set(this.x, this.y); },
+    // Is the mouse over this sprite, as drawn by its camera?
+    overlaps(o, cam) {
+      if (!o) return false;
+      cam = cam || (o.cameras && o.cameras[0]) || (G && G.camGame);
+      const sx = cam ? cam.scroll.x * (o.scrollX != null ? o.scrollX : 1) : 0, sy = cam ? cam.scroll.y * (o.scrollY != null ? o.scrollY : 1) : 0;
+      const z = cam ? cam.zoom || 1 : 1, cx = cam ? (cam.x || 0) : 0, cy = cam ? (cam.y || 0) : 0;
+      const l = (o.x - sx - W / 2) * z + W / 2 + cx, t = (o.y - sy - H / 2) * z + H / 2 + cy;
+      const w = (o.width || 0) * z, h = (o.height || 0) * z;
+      return this.screenX >= l && this.screenX <= l + w && this.screenY >= t && this.screenY <= t + h;
+    },
+  },
+  save: { data: saveData, flush: () => { try { localStorage.setItem('bh-save', JSON.stringify(saveData, saveReplacer)); } catch (e) { /* storage full or blocked */ } return true; }, bind() {}, erase() { for (const k in saveData) delete saveData[k]; FlxG.save.flush(); }, name: 'bikini-horrors', path: 'browser', isBound: true, get isEmpty() { return Object.keys(saveData).length === 0; } },
   stage: { window: { title: '' } },
-  game: { get stage() { return FlxG.stage; } },
+  game: { get stage() { return FlxG.stage; }, get _requestedState() { return MENU.pending; }, set _requestedState(v) { requestSwitch(v); } },
   signals: { postUpdate: signal({}, 's'), preUpdate: signal({}, 's2'), focusLost: signal({}, 's3'), focusGained: signal({}, 's4') },
-  resetState: () => restartSong(), switchState: () => showMenu(), openSubState() {}, resizeWindow() {}, resizeGame() {}, addChildBelowMouse() {}, removeChild() {},
+  resetState: () => (G && G.isMenu ? menuReset() : restartSong()), switchState: (st) => requestSwitch(st), openSubState(sub) { if (G && G.isMenu) menuOpenSub(sub); }, resizeWindow() {}, resizeGame() {}, addChildBelowMouse() {}, removeChild() {},
   log: { add: (...a) => console.log(...a) },
   overlap: () => false, collide: () => false,
-  get state() { return G ? G.ps : null; },
+  get state() { return G ? (G.isMenu ? G.self : G.ps) : null; },
   plugins: { add() {}, get() { return null; } },
   bitmap: { add: () => null },
   console: { registerFunction() {} },
@@ -658,6 +701,7 @@ function makeLazyAtlas(p) { const lazy = { lazy: true, frames: [], img: null, kk
 const Assets = {
   exists: (p) => { p = String(p).replace(/\\/g, '/').replace(/^assets\//, ''); return FILES.has(p) || FILES.has('base/' + p) || !!findImage(p.replace(/\.(png|webp|jpg)$/, '')) || !!findFile(p.replace(/\.(ogg|xml|json|txt|hx)$/, ''), ['.ogg', '.xml', '.json', '.txt', '.hx']); },
   getText: (p) => SYNC_TEXT.get(String(p).replace(/^assets\//, '')) || '',
+  getBytes: () => null,
   getBitmapData: (p) => { const a = syncAtlas(p); return a ? { width: a.img.width, height: a.img.height, bitmap: a.img } : null; },
   list: () => [...FILES],
 };
@@ -669,7 +713,7 @@ function shaderStub(name) { const s = { name, __shader: true, setFloat() {}, set
 const CustomShader = { __new: (n) => shaderStub(n) };
 const FunkinShader = CustomShader;
 const WindowUtils = { winTitle: '', resetTitle() {}, set prefix(v) {}, get prefix() { return ''; } };
-const appWindow = { title: '', x: 0, y: 0, width: W, height: H, move() {}, resize() {}, borderless: false, opacity: 1, focus() {}, alert() {} };
+const appWindow = { title: '', x: 0, y: 0, width: W, height: H, move() {}, resize() {}, borderless: false, opacity: 1, focus() {}, alert() {}, setIcon() {}, close() {}, minimized: false, maximized: false, fullscreen: false };
 const stubClass = (name) => { const C = function () { const o = new FlxSprite(); o.__stub = name; return o; }; C.__new = (...a) => new C(...a); return C; };
 const FlxBar = { __new: (x = 0, y = 0, dir, w = 100, h = 10) => { const b = new FlxSprite(x, y); b.makeGraphic(w, h, 0x00000000); b.value = 0; b.percent = 0; b.numDivisions = 100; b.createFilledBar = () => b; b.createColoredEmptyBar = () => b; b.createColoredFilledBar = () => b; b.createGradientBar = () => b; b.setRange = () => {}; b.setParent = () => {}; b.updateBar = () => {}; return b; } };
 const FlxBarFillDirection = { LEFT_TO_RIGHT: 0, RIGHT_TO_LEFT: 1, TOP_TO_BOTTOM: 2, BOTTOM_TO_TOP: 3 };
@@ -702,8 +746,12 @@ Sprite.prototype.update = function (dt) {
 // Lazy atlases from Paths.getSparrowAtlas fill in once loaded.
 const _setAtlas = Sprite.prototype.setAtlas;
 Sprite.prototype.setAtlas = function (a) {
-  if (a && a.lazy) { const me = this; this.atlas = null; assetAtlas(a.path).then((real) => { if (real) { const pend = me.pendingPrefix; _setAtlas.call(me, real); if (pend) pend.forEach((x) => me._addAnim(...x)); me.pendingPrefix = null; if (me.wantAnim) me.play(me.wantAnim, true); } }); return; }
+  if (a && a.lazy) { const me = this; this.atlas = null; assetAtlas(a.path).then((real) => { if (real) me.setAtlas(real); }); return; }
   _setAtlas.call(this, a);
+  // Animations asked for before the sheet arrived.
+  if (a && this.pendingPrefix) { const pend = this.pendingPrefix; this.pendingPrefix = null; pend.forEach((x) => this._addAnim(...x)); }
+  if (a && this._pendOff) { const po = this._pendOff; this._pendOff = null; for (const k in po) this.addOffset(k, po[k][0], po[k][1]); }
+  if (a && this.wantAnim) { const w = this.wantAnim; this.wantAnim = null; this.play(w, true); }
 };
 const _addAnimOrig = Sprite.prototype._addAnim;
 Sprite.prototype._addAnim = function (...a) { if (!this.atlas) { (this.pendingPrefix = this.pendingPrefix || []).push(a); return; } return _addAnimOrig.apply(this, a); };
