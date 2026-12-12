@@ -4,37 +4,108 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jerry's Unblocked School Game Website</title>
-  <link rel="icon" href="favicon.ico">
+  <link rel="icon" href="favicon.ico" id="favicon">
   <link rel="stylesheet" href="site/style.css">
 </head>
-<body>
+<body class="with-sidebar">
+  <!-- SIDEBAR: the buttons come from the SIDEBAR list at the top of site/app.js. Add a new page there. -->
+  <aside class="sidebar" id="sidebar">
+    <a class="side-logo" href="#home" title="Home"><span>J</span></a>
+    <nav id="sideNav"></nav>
+  </aside>
+
   <div class="page">
-    <header class="top">
-      <!-- LOGO: put a picture at site/assets/logo.png and it shows up here -->
-      <div class="logo-slot"><img src="site/assets/logo.png" alt="" onerror="this.parentNode.remove()"></div>
-      <div>
-        <h1 class="title"><span class="red">Jerry's</span> <span class="scribble">Unblocked</span> School Game Website</h1>
-        <p class="subtitle">pick a game, any game. (don't tell the teacher)</p>
+    <!-- ============ HOME ============ -->
+    <section class="view" data-view="home">
+      <div class="bunting" aria-hidden="true"></div>
+      <header class="hero" id="hero">
+        <!-- BANNER PICTURES: they live in site/assets/. Add or remove file names in the list below. -->
+        <script>window.HERO_IMAGES = ["hero-1-chalkboard.jpg", "hero-4-classroom.jpg", "hero-2-notebook.jpg", "hero-3-language.jpg", "hero-6-pool.jpg", "hero-5-math.jpg", "hero-7-underwater.jpg", "hero-8-group.jpg"];</script>
+        <div class="slides" id="slides"></div>
+        <div class="hero-label">
+          <!-- LOGO: put a picture at site/assets/logo.png and it shows up here -->
+          <div class="logo-slot"><img src="site/assets/logo.png" alt="" onerror="this.parentNode.remove()"></div>
+          <div>
+            <h1 class="title"><span class="red">Jerry's</span> <span class="scribble">Unblocked</span> School Game Website</h1>
+            <p class="subtitle">pick a game, any game. (don't tell the teacher)</p>
+          </div>
+        </div>
+        <div class="grade">A+<small>for effort</small></div>
+        <div class="dots" id="dots"></div>
+      </header>
+
+      <div class="home-actions">
+        <a class="btn red" href="#games">🎮 Browse all <span id="gameCount"></span> games</a>
+        <button class="btn" id="homeRandom">🎲 Random game</button>
       </div>
-      <div class="grade">A+<small>for effort</small></div>
-    </header>
 
-    <div class="toolbar">
-      <label class="search">✏️ <input id="q" type="search" placeholder="search games..." autocomplete="off"></label>
-      <button class="btn red" id="random">🎲 Random game</button>
-    </div>
-
-    <nav class="tabs" id="tabs"></nav>
-
-    <section id="recentBox" hidden>
-      <h2 class="section-title"><u>Played recently</u></h2>
-      <div class="grid" id="recent"></div>
+      <div id="homeRecentBox" hidden>
+        <h2 class="section-title"><u>Jump back in</u></h2>
+        <div class="grid" id="homeRecent"></div>
+      </div>
+      <div id="homeFavBox" hidden>
+        <h2 class="section-title"><u>Your favorites</u></h2>
+        <div class="grid" id="homeFavs"></div>
+      </div>
+      <h2 class="section-title"><u>Today's picks</u> <button class="link-btn" id="reshuffle">shuffle ↻</button></h2>
+      <div class="grid" id="homePicks"></div>
     </section>
 
-    <h2 class="section-title"><u id="listTitle">All games</u><span class="count" id="count"></span></h2>
-    <div class="grid" id="grid"></div>
+    <!-- ============ GAMES ============ -->
+    <section class="view" data-view="games" hidden>
+      <div class="toolbar">
+        <label class="search">🔍 <input id="q" type="search" placeholder="Search games..." autocomplete="off"></label>
+        <select class="pick" id="cat" title="Category"></select>
+        <select class="pick" id="cols" title="Games per row">
+          <option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option>
+        </select>
+      </div>
+      <nav class="tabs" id="tabs">
+        <button class="tab on" data-v="all">All</button>
+        <button class="tab" data-v="favs">Favorites</button>
+        <button class="tab" data-v="recent">Recents</button>
+      </nav>
+      <div class="grid" id="grid"></div>
+    </section>
 
-    <p class="foot">Made for Jerry · press <b>~</b> on any page to hide the site fast</p>
+    <!-- ============ SETTINGS ============ -->
+    <section class="view" data-view="settings" hidden>
+      <h2 class="page-title">Settings</h2>
+      <div class="settings">
+        <div class="note-card">
+          <h3>Tab disguise</h3>
+          <p>Make this tab look like something else so nobody notices.</p>
+          <select class="pick wide" id="cloak">
+            <option value="">Off (show the real name)</option>
+            <option value="classroom">Google Classroom</option>
+            <option value="docs">Google Docs</option>
+            <option value="drive">Google Drive</option>
+            <option value="canvas">Canvas</option>
+            <option value="khan">Khan Academy</option>
+          </select>
+        </div>
+        <div class="note-card">
+          <h3>Panic button</h3>
+          <p>Press this key on any page to instantly leave the site.</p>
+          <label class="row">Key <input class="field short" id="panicKey" maxlength="1"></label>
+          <label class="row">Go to <input class="field" id="panicUrl" type="url"></label>
+        </div>
+        <div class="note-card">
+          <h3>Look</h3>
+          <label class="row">Games per row <select class="pick" id="colsSetting"><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select></label>
+          <label class="row"><input type="checkbox" id="bgOn"> Show background picture</label>
+          <label class="row"><input type="checkbox" id="slideOn"> Rotate banner pictures</label>
+        </div>
+        <div class="note-card">
+          <h3>Clean up</h3>
+          <p>Saved on this computer only.</p>
+          <button class="btn" id="clearRecent">Clear recents</button>
+          <button class="btn" id="clearFavs">Clear favorites</button>
+        </div>
+      </div>
+    </section>
+
+    <p class="foot">Made for Jerry · press <b id="panicHint">~</b> to hide the site fast</p>
   </div>
   <script src="site/games.js"></script>
   <script src="site/app.js"></script>

@@ -1,88 +1,202 @@
 // Jerry's Unblocked School Game Website
+// ---------------------------------------------------------------------
+// SIDEBAR: add a page here. "view" must match a <section data-view="..."> in index.html,
+// or use "href" to link somewhere else (another .html page in this repo, for example).
+const SIDEBAR = [
+  { view: 'home', icon: '🏠', label: 'Home' },
+  { view: 'games', icon: '🎮', label: 'Games' },
+  { view: 'settings', icon: '⚙️', label: 'Settings' },
+  // { href: 'proxy.html', icon: '🌐', label: 'Proxy' },   <- example of adding one later
+];
+
 (function () {
   const GAMES = window.GAMES || [];
   const byId = Object.fromEntries(GAMES.map(g => [g.id, g]));
   const store = {
-    get(k, d) { try { return JSON.parse(localStorage.getItem('jerry.' + k)) ?? d; } catch (e) { return d; } },
+    get(k, d) { try { const v = JSON.parse(localStorage.getItem('jerry.' + k)); return v === null ? d : v; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('jerry.' + k, JSON.stringify(v)); } catch (e) {} }
   };
   const favs = new Set(store.get('favs', []));
   const saveFavs = () => store.set('favs', [...favs]);
   const DOODLE = { 'Racing': '🏎️', 'Sports': '⚽', 'Shooting': '🎯', 'Puzzle': '🧩', 'Platformer': '🏃', 'Clicker & Idle': '👆',
     "Papa's & Sims": '🍔', 'Horror': '👻', 'Minecraft': '⛏️', 'Arcade & .io': '🕹️' };
-  const COLORS = ['#ffe680', '#ffc9de', '#c8f1c4', '#bfe3ff', '#ffd2a8', '#e2d1ff'];
+  const COLORS = ['#fbe7a6', '#f6c9d6', '#cdeed6', '#c9e7f6', '#ffd9b8', '#d9cdf3'];
   const hash = s => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
-  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const $ = id => document.getElementById(id);
+  const randomGame = (pool) => { pool = pool && pool.length ? pool : GAMES; return pool[Math.floor(Math.random() * pool.length)]; };
+  const playUrl = g => 'play.html?g=' + encodeURIComponent(g.id);
 
-  // Panic key: press ~ (or `) to jump to Google Classroom
+  // ---------------- settings shared by every page ----------------
+  const CLOAKS = {
+    classroom: ['Home', 'https://ssl.gstatic.com/classroom/favicon.png'],
+    docs: ['Untitled document - Google Docs', 'https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico'],
+    drive: ['My Drive - Google Drive', 'https://ssl.gstatic.com/images/branding/product/1x/drive_2020q4_32dp.png'],
+    canvas: ['Dashboard', 'https://du11hjcvx0uqb.cloudfront.net/dist/images/favicon-e10d657a73.ico'],
+    khan: ['Dashboard | Khan Academy', 'https://cdn.kastatic.org/images/favicon.ico'],
+  };
+  const settings = () => ({
+    cloak: store.get('cloak', ''), panicKey: store.get('panicKey', '~'), panicUrl: store.get('panicUrl', 'https://classroom.google.com/'),
+    bgOn: store.get('bgOn', true), slideOn: store.get('slideOn', true), cols: store.get('cols', innerWidth < 700 ? 3 : 7),
+  });
+  function applyCloak() {
+    const c = CLOAKS[settings().cloak];
+    if (!c) return;
+    document.title = c[0];
+    let link = document.querySelector('link[rel="icon"]');
+    if (!link) { link = document.createElement('link'); link.rel = 'icon'; document.head.appendChild(link); }
+    link.href = c[1];
+  }
+  function applyLook() {
+    const s = settings();
+    document.documentElement.style.setProperty('--cols', s.cols);
+    document.body.classList.toggle('no-bg', !s.bgOn);
+  }
   addEventListener('keydown', e => {
-    if ((e.key === '~' || e.key === '`') && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) location.replace('https://classroom.google.com/');
+    const s = settings();
+    if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    const k = s.panicKey;
+    if (e.key === k || (k === '~' && e.key === '`')) location.replace(s.panicUrl || 'https://classroom.google.com/');
   });
 
+  // ---------------- cards ----------------
   function card(g) {
     const h = hash(g.id);
-    const tilt = ((h % 7) - 3) * 0.6;
-    const thumb = g.img
+    const art = g.img
       ? `<img loading="lazy" src="${esc(g.img)}" alt="">`
-      : `<div class="doodle">${DOODLE[g.cat] || '🎮'}<span>${esc(g.title)}</span></div>`;
-    const bg = g.img ? '' : ` style="background:${COLORS[h % COLORS.length]}"`;
-    const meta = g.src === 'pack' ? `${esc(g.cat)} · ${g.mb} MB` : esc(g.cat);
-    return `<a class="card" style="--tilt:${tilt}deg" href="play.html?g=${encodeURIComponent(g.id)}">
+      : `<div class="doodle" style="background-color:${COLORS[h % COLORS.length]}"><i>${DOODLE[g.cat] || '🎮'}</i></div>`;
+    const meta = g.src === 'pack' ? `${g.cat} · ${g.mb} MB` : g.cat;
+    return `<a class="card" href="${playUrl(g)}" title="${esc(g.title)} (${esc(meta)})">
+      ${art}
       <button class="fav ${favs.has(g.id) ? 'on' : ''}" data-id="${esc(g.id)}" title="Favorite">${favs.has(g.id) ? '★' : '☆'}</button>
-      <div class="thumb"${bg}>${thumb}</div>
-      <div class="name">${esc(g.title)}</div><div class="meta">${meta}</div></a>`;
+      <span class="name">${esc(g.title)}</span></a>`;
   }
+  const randomCard = `<a class="card random" href="#" data-random="1"><div class="doodle"><i>🎲</i></div><span class="name">Random</span></a>`;
 
-  function onFavClick(e) {
-    const b = e.target.closest('.fav'); if (!b) return;
-    e.preventDefault(); e.stopPropagation();
-    const id = b.dataset.id;
-    favs.has(id) ? favs.delete(id) : favs.add(id); saveFavs();
-    document.querySelectorAll(`.fav[data-id="${CSS.escape(id)}"]`).forEach(x => { x.classList.toggle('on', favs.has(id)); x.textContent = favs.has(id) ? '★' : '☆'; });
-    if (window.__render) window.__render();
-  }
-
-  // ---------------- home page ----------------
+  // ---------------- home page (sidebar + views) ----------------
   function home() {
-    const grid = document.getElementById('grid'), q = document.getElementById('q'), tabs = document.getElementById('tabs');
+    const rerender = [];
+    const refresh = () => rerender.forEach(f => f());
+    let currentList = () => GAMES;
+
+    // sidebar
+    $('sideNav').innerHTML = SIDEBAR.map(it =>
+      `<a class="side-item" href="${esc(it.href || '#' + it.view)}" data-view="${esc(it.view || '')}"><span class="ico">${it.icon}</span><span class="lbl">${esc(it.label)}</span></a>`).join('');
+    function route() {
+      const v = (location.hash || '#home').slice(1);
+      const views = [...document.querySelectorAll('.view')];
+      const target = views.find(x => x.dataset.view === v) || views[0];
+      views.forEach(x => x.hidden = x !== target);
+      document.querySelectorAll('.side-item').forEach(a => a.classList.toggle('on', a.dataset.view === target.dataset.view));
+      refresh();
+      scrollTo(0, 0);
+    }
+    addEventListener('hashchange', route);
+
+    // favorites + random clicks anywhere
+    document.addEventListener('click', e => {
+      const f = e.target.closest('.fav');
+      if (f) {
+        e.preventDefault(); e.stopPropagation();
+        const id = f.dataset.id; favs.has(id) ? favs.delete(id) : favs.add(id); saveFavs(); refresh(); return;
+      }
+      const r = e.target.closest('[data-random]');
+      if (r) { e.preventDefault(); location.href = playUrl(randomGame(currentList())); }
+    }, true);
+
+    // ---- home view
+    banner();
+    $('gameCount').textContent = GAMES.length;
+    $('homeRandom').onclick = () => location.href = playUrl(randomGame());
+    let picks = [];
+    const shuffle = () => { picks = [...GAMES].sort(() => Math.random() - .5).slice(0, 14); };
+    shuffle();
+    $('reshuffle').onclick = () => { shuffle(); refresh(); };
+    rerender.push(() => {
+      const recent = store.get('recent', []).map(id => byId[id]).filter(Boolean).slice(0, 7);
+      $('homeRecentBox').hidden = !recent.length; $('homeRecent').innerHTML = recent.map(card).join('');
+      const fv = GAMES.filter(g => favs.has(g.id)).slice(0, 14);
+      $('homeFavBox').hidden = !fv.length; $('homeFavs').innerHTML = fv.map(card).join('');
+      $('homePicks').innerHTML = picks.map(card).join('');
+    });
+
+    // ---- games view
+    const grid = $('grid'), q = $('q'), catSel = $('cat'), colSel = $('cols'), tabs = $('tabs');
     const counts = {}; GAMES.forEach(g => counts[g.cat] = (counts[g.cat] || 0) + 1);
-    const cats = ['All', '★ Favorites', ...Object.keys(counts).sort()];
-    let cat = new URLSearchParams(location.search).get('cat') || 'All';
-    tabs.innerHTML = cats.map(c => `<button class="tab" data-c="${esc(c)}">${esc(c)} <span class="n">${c === 'All' ? GAMES.length : c === '★ Favorites' ? '' : counts[c]}</span></button>`).join('');
-    tabs.addEventListener('click', e => { const t = e.target.closest('.tab'); if (!t) return; cat = t.dataset.c; render(); });
-    q.addEventListener('input', render);
-    document.addEventListener('click', onFavClick, true);
-    document.getElementById('random').onclick = () => {
-      const pool = list(); const g = (pool.length ? pool : GAMES)[Math.floor(Math.random() * (pool.length || GAMES.length))];
-      location.href = 'play.html?g=' + encodeURIComponent(g.id);
+    catSel.innerHTML = `<option value="">All categories (${GAMES.length})</option>` +
+      Object.keys(counts).sort().map(c => `<option value="${esc(c)}">${esc(c)} (${counts[c]})</option>`).join('');
+    let tab = 'all';
+    tabs.addEventListener('click', e => { const t = e.target.closest('.tab'); if (!t) return; tab = t.dataset.v; refresh(); });
+    q.addEventListener('input', refresh);
+    catSel.onchange = refresh;
+    const setCols = n => { store.set('cols', +n); applyLook(); refresh(); };
+    colSel.onchange = () => setCols(colSel.value);
+    currentList = function () {
+      const term = q.value.trim().toLowerCase(), cat = catSel.value;
+      const pool = tab === 'recent' ? store.get('recent', []).map(id => byId[id]).filter(Boolean)
+        : tab === 'favs' ? GAMES.filter(g => favs.has(g.id)) : GAMES;
+      return pool.filter(g => (!cat || g.cat === cat) && (!term || g.title.toLowerCase().includes(term)));
     };
-    function list() {
-      const term = q.value.trim().toLowerCase();
-      return GAMES.filter(g => (cat === 'All' || (cat === '★ Favorites' ? favs.has(g.id) : g.cat === cat)) && (!term || g.title.toLowerCase().includes(term)));
+    rerender.push(() => {
+      tabs.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.v === tab));
+      colSel.value = settings().cols;
+      const items = currentList();
+      const emptyMsg = tab === 'favs' ? 'No favorites yet. Tap the ☆ on a game to save it here.'
+        : tab === 'recent' ? "You haven't played anything yet." : 'Nothing here... try a different word?';
+      grid.innerHTML = (tab === 'all' && !q.value.trim() && !catSel.value ? randomCard : '') +
+        (items.length ? items.map(card).join('') : `<p class="empty">${emptyMsg}</p>`);
+    });
+
+    // ---- settings view
+    const s = settings();
+    $('cloak').value = s.cloak; $('panicKey').value = s.panicKey; $('panicUrl').value = s.panicUrl;
+    $('bgOn').checked = s.bgOn; $('slideOn').checked = s.slideOn; $('colsSetting').value = s.cols;
+    $('panicHint').textContent = s.panicKey;
+    $('cloak').onchange = () => { store.set('cloak', $('cloak').value); if ($('cloak').value) applyCloak(); else location.reload(); };
+    $('panicKey').oninput = () => { const k = $('panicKey').value || '~'; store.set('panicKey', k); $('panicHint').textContent = k; };
+    $('panicUrl').onchange = () => { let u = $('panicUrl').value.trim(); if (u && !/^https?:\/\//.test(u)) u = 'https://' + u; store.set('panicUrl', u); $('panicUrl').value = u; };
+    $('bgOn').onchange = () => { store.set('bgOn', $('bgOn').checked); applyLook(); };
+    $('slideOn').onchange = () => { store.set('slideOn', $('slideOn').checked); banner.restart(); };
+    $('colsSetting').onchange = () => setCols($('colsSetting').value);
+    $('clearRecent').onclick = () => { store.set('recent', []); refresh(); $('clearRecent').textContent = 'Cleared ✓'; };
+    $('clearFavs').onclick = () => { favs.clear(); saveFavs(); refresh(); $('clearFavs').textContent = 'Cleared ✓'; };
+    rerender.push(() => { $('colsSetting').value = settings().cols; });
+
+    route();
+  }
+
+  // ---------------- banner slideshow + bunting ----------------
+  function banner() {
+    const bunt = document.querySelector('.bunting');
+    if (bunt && !bunt.children.length) {
+      const flags = ['#f6c9d6', '#fbe7a6', '#c9e7f6', '#d9cdf3', '#cdeed6', '#ffffff'];
+      bunt.innerHTML = Array.from({ length: 22 }, (_, i) => `<span style="background:${flags[i % flags.length]}"></span>`).join('');
     }
-    function render() {
-      tabs.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.c === cat));
-      const items = list();
-      document.getElementById('listTitle').textContent = q.value.trim() ? `Results for "${q.value.trim()}"` : (cat === 'All' ? 'All games' : cat);
-      document.getElementById('count').textContent = `(${items.length})`;
-      grid.innerHTML = items.length ? items.map(card).join('') : `<p class="empty">${cat === '★ Favorites' && !q.value ? 'No favorites yet. Tap the ☆ on a game to save it here.' : 'Nothing here... try a different word?'}</p>`;
-      const recent = store.get('recent', []).map(id => byId[id]).filter(Boolean).slice(0, 8);
-      document.getElementById('recentBox').hidden = !recent.length || !!q.value.trim();
-      document.getElementById('recent').innerHTML = recent.map(card).join('');
-    }
-    window.__render = render;
-    render();
+    const box = $('slides'), dots = $('dots');
+    const imgs = window.HERO_IMAGES || [];
+    if (!box || !imgs.length) return;
+    box.innerHTML = imgs.map((f, i) => `<img src="site/assets/${esc(f)}" alt="" ${i ? 'loading="lazy"' : ''} class="${i ? '' : 'on'}">`).join('');
+    dots.innerHTML = imgs.map((_, i) => `<button aria-label="Picture ${i + 1}" class="${i ? '' : 'on'}"></button>`).join('');
+    let cur = 0, timer;
+    const show = n => {
+      cur = (n + imgs.length) % imgs.length;
+      box.querySelectorAll('img').forEach((im, i) => im.classList.toggle('on', i === cur));
+      dots.querySelectorAll('button').forEach((d, i) => d.classList.toggle('on', i === cur));
+    };
+    banner.restart = () => { clearInterval(timer); if (settings().slideOn) timer = setInterval(() => show(cur + 1), 5000); };
+    dots.addEventListener('click', e => { const i = [...dots.children].indexOf(e.target); if (i >= 0) { show(i); banner.restart(); } });
+    banner.restart();
   }
 
   // ---------------- play page ----------------
   async function play() {
     const id = new URLSearchParams(location.search).get('g');
     const g = byId[id];
-    const $ = s => document.getElementById(s);
     if (!g) { $('name').textContent = 'Game not found'; $('msg').textContent = "Couldn't find that game. Head back and pick another!"; return; }
     document.title = g.title + " | Jerry's Unblocked School Game Website";
+    applyCloak();
     $('name').textContent = g.title;
-    store.set('recent', [id, ...store.get('recent', []).filter(x => x !== id)].slice(0, 12));
+    store.set('recent', [id, ...store.get('recent', []).filter(x => x !== id)].slice(0, 21));
     const favBtn = $('favBtn');
     const paintFav = () => favBtn.textContent = favs.has(id) ? '★ Favorited' : '☆ Favorite';
     paintFav();
@@ -93,7 +207,7 @@
     $('reload').onclick = () => { if (src) { frame.src = 'about:blank'; setTimeout(() => frame.src = src, 30); } };
 
     if (g.src === 'local') {
-      src = g.url; frame.src = src; frame.onload = () => $('loader').remove(); return;
+      src = g.url; frame.src = src; frame.onload = () => { const l = $('loader'); if (l) l.remove(); }; return;
     }
     // Games from the Offline-HTML-Games-Pack repo are single big HTML files.
     // Download them, then run them from a blob URL. Saved in the browser cache after the first time.
@@ -130,5 +244,7 @@
     return blob;
   }
 
+  applyLook();
+  applyCloak();
   document.body.classList.contains('play') ? play() : home();
 })();
