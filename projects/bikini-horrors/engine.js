@@ -173,11 +173,11 @@ class Sprite {
   play(name, force = true) {
     const a = this.anims[name]; if (!a) return false;
     if (!force && this.anim === name && !this.finished) return true;
-    this.anim = name; this.animTime = 0; this.finished = false; this.frame = a.frames[0];
+    this.anim = name; this.animTime = 0; this.finished = false; this.paused = false; this.frame = a.frames[0];
     return true;
   }
   update(dt) {
-    const a = this.anim && this.anims[this.anim]; if (!a) return;
+    const a = this.anim && this.anims[this.anim]; if (!a || this.paused) return;
     this.animTime += dt;
     let i = Math.floor(this.animTime / (1000 / a.fps));
     if (i >= a.frames.length) { if (a.loop) i %= a.frames.length; else { i = a.frames.length - 1; this.finished = true; } }
@@ -403,7 +403,7 @@ let lastFrame = performance.now(), fpsCount = 0, fpsAt = 0;
 
 // The game is split into several files. If the browser kept an old index.html from its cache, the newer
 // files it needs may be missing: load them here so a stale page still works.
-const VERSION = '12';
+const VERSION = '13';
 // index.html carries its own version. If it is older than this script, the browser served a cached page:
 // reload it once under a fresh address so the new page (and its buttons) arrive.
 function reloadIfStale() {
