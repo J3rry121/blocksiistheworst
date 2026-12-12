@@ -106,6 +106,14 @@ const SIDEBAR = [
 
     // ---- home view
     banner();
+    const goty = byId[window.GAME_OF_THE_YEAR];
+    if (goty) {
+      $('goty').hidden = false;
+      $('gotyLink').href = playUrl(goty);
+      $('gotyTitle').textContent = goty.title;
+      $('gotyCat').textContent = goty.cat + (goty.src === 'embed' ? ' · web port' : '');
+      if (goty.img) $('gotyImg').src = goty.img; else $('gotyImg').remove();
+    }
     $('gameCount').textContent = GAMES.length;
     $('homeRandom').onclick = () => location.href = playUrl(randomGame());
     let picks = [];

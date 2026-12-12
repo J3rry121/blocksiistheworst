@@ -13,5 +13,9 @@ window.EXTRA_GAMES = [
     cat: 'Music & FNF',
     src: 'embed',
     url: 'https://gamaverse.com/embed/fnf-bikini-horrors-v4/',
+    img: 'site/assets/thumbs/fnf-bikini-horrors-v4.jpg',
   },
 ];
+
+// GAME OF THE YEAR: the big featured game on the Home page. Put any game's id here.
+window.GAME_OF_THE_YEAR = 'fnf-bikini-horrors-v4';

@@ -253,3 +253,27 @@ body.no-bg { --background-image: none; }
 
 /* small helper text stays in the plain handwriting font so it's easy to read */
 .subtitle, .note-card p, .foot, .loader small, .search input, .field, .pick, .card .meta { font-family: "Hand", "Segoe Print", cursive; }
+
+/* ---------- game of the year ---------- */
+.goty { position: relative; margin: 34px 0 10px; }
+.goty-ribbon {
+  position: absolute; top: -18px; left: 24px; z-index: 2; background: var(--red-pen); color: #fff; font-size: 24px;
+  padding: 4px 18px 6px; border: 2px solid var(--ink); outline: 3px solid #fff; transform: rotate(-3deg);
+  box-shadow: 3px 4px 0 3px rgba(38,43,82,.3);
+}
+.goty-card {
+  display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: stretch; text-decoration: none; color: var(--ink);
+  background: #fff; border: 2px solid var(--ink); outline: 5px solid #fff; border-radius: 10px; overflow: hidden;
+  box-shadow: 0 0 0 7px var(--ink), 6px 10px 0 7px rgba(38,43,82,.25); transition: transform .15s;
+}
+.goty-card:hover { transform: rotate(-.5deg) scale(1.01); }
+.goty-card img { width: 100%; height: 100%; min-height: 220px; object-fit: cover; display: block; border-right: 3px solid var(--ink); }
+.goty-info { padding: 34px 26px 24px; display: flex; flex-direction: column; justify-content: center; gap: 6px;
+  background-image: repeating-linear-gradient(transparent 0 31px, var(--line) 31px 32px); }
+.goty-info h2 { font-family: "Marker", cursive; font-weight: normal; font-size: clamp(28px, 3vw, 44px); margin: 0; line-height: 1.05; }
+.goty-info p { margin: 0 0 12px; color: var(--pencil); font-family: "Hand", cursive; font-size: 20px; }
+.goty-info .btn { align-self: flex-start; font-size: 24px; }
+@media (max-width: 700px) {
+  .goty-card { grid-template-columns: 1fr; }
+  .goty-card img { border-right: 0; border-bottom: 3px solid var(--ink); min-height: 0; aspect-ratio: 16 / 9; }
+}
