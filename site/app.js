@@ -161,18 +161,43 @@ const SUBJECTS = {
     // sidebar
     $('sideNav').innerHTML = SIDEBAR.map(it =>
       `<a class="side-item" href="${esc(it.href || '#' + it.view)}" data-view="${esc(it.view || '')}"><span class="ico">${it.icon}</span><span class="lbl">${esc(it.label)}</span></a>`).join('');
-    function route() {
-      const v = (location.hash || '#home').slice(1);
+    // The page never changes address: every page and project opens inside this one page,
+    // so the link in the address bar always stays on the home link.
+    let current = 'home', prevView = 'home';
+    function showView(v) {
       const views = [...document.querySelectorAll('.view')];
       const target = views.find(x => x.dataset.view === v) || views[0];
+      current = target.dataset.view;
+      if (current !== 'play') closePlayer();
       views.forEach(x => x.hidden = x !== target);
-      document.querySelectorAll('.side-item').forEach(a => a.classList.toggle('on', a.dataset.view === target.dataset.view));
+      document.body.classList.toggle('playing', current === 'play');
+      document.querySelectorAll('.side-item').forEach(a => a.classList.toggle('on', a.dataset.view === (current === 'play' ? 'projects' : current)));
       refresh();
       scrollTo(0, 0);
     }
-    addEventListener('hashchange', route);
+    const stay = () => location.pathname;   // keep the address bar exactly as it is
+    function go(v) { if (v !== current) history.pushState({ v }, '', stay()); showView(v); }
+    window.goView = go;
+    function openProject(id) {
+      const g = byId[id]; if (!g) return;
+      if (current !== 'play') prevView = current;
+      history.pushState({ v: 'play', g: g.id }, '', stay());
+      showView('play');
+      startPlay(g);
+    }
+    openProjectRef = openProject;
+    addEventListener('popstate', e => {
+      const st = e.state || { v: 'home' };
+      if (st.v === 'play' && byId[st.g]) { showView('play'); startPlay(byId[st.g]); } else showView(st.v || 'home');
+    });
+    addEventListener('hashchange', () => { // an old link like #settings still works once, then the address is cleaned up
+      const v = location.hash.slice(1); if (!v) return;
+      history.replaceState(history.state, '', stay()); go(v);
+    });
+    $('playBack').onclick = () => go(prevView === 'play' ? 'projects' : prevView);
+    const openUrl = g => settings().newTab ? window.open(playUrl(g), '_blank') : openProject(g.id);
 
-    // favorites + random clicks anywhere
+    // favorites, random, and in-page links anywhere
     document.addEventListener('click', e => {
       const f = e.target.closest('.fav');
       if (f) {
@@ -180,7 +205,13 @@ const SUBJECTS = {
         const id = f.dataset.id; favs.has(id) ? favs.delete(id) : favs.add(id); saveFavs(); refresh(); return;
       }
       const r = e.target.closest('[data-random]');
-      if (r) { e.preventDefault(); const u = playUrl(randomGame(currentList())); settings().newTab ? window.open(u, '_blank') : (location.href = u); }
+      if (r) { e.preventDefault(); openUrl(randomGame(currentList())); return; }
+      const a = e.target.closest('a[href]');
+      if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      const href = a.getAttribute('href') || '';
+      const m = /^play\.html\?g=(.+)$/.exec(href);
+      if (m && a.target !== '_blank') { e.preventDefault(); openProject(decodeURIComponent(m[1])); return; }
+      if (href.length > 1 && href[0] === '#') { e.preventDefault(); go(href.slice(1)); }
     }, true);
 
     // ---- home view
@@ -194,7 +225,7 @@ const SUBJECTS = {
       if (goty.img) $('gotyImg').src = goty.img; else $('gotyImg').remove();
     }
     $('gameCount').textContent = GAMES.length;
-    $('homeRandom').onclick = () => location.href = playUrl(randomGame());
+    $('homeRandom').onclick = () => openUrl(randomGame());
     let picks = [];
     const shuffle = () => { picks = [...GAMES].sort(() => Math.random() - .5).slice(0, 14); };
     shuffle();
@@ -282,7 +313,14 @@ const SUBJECTS = {
     rerender.push(() => { $('colsSetting').value = settings().cols; });
 
     profileView(refresh);
-    route();
+
+    // first view: a game opened from play.html / an old link, an old #link, or home
+    let pending = ''; try { pending = sessionStorage.getItem('jerry.open') || ''; sessionStorage.removeItem('jerry.open'); } catch (e) {}
+    const first = location.hash.slice(1);
+    history.replaceState({ v: 'home' }, '', stay());
+    showView(first && first !== 'play' ? first : 'home');
+    if (first && first !== 'play') history.replaceState({ v: current }, '', stay());
+    if (pending && byId[pending]) openProject(pending);
   }
 
   // ---------------- passwords + lock screen ----------------
@@ -319,11 +357,62 @@ const SUBJECTS = {
         else el.remove();
       } else { el.querySelector('#lockErr').textContent = 'Wrong password.'; inp.select(); }
     };
-    el.querySelector('#lockGuest').onclick = () => { raw.set('jerry.activeProfile', ''); location.reload(); };
+    el.querySelector('#lockGuest').onclick = () => { try { sessionStorage.setItem('jerry.guestOk', '1'); } catch (e) {} raw.set('jerry.activeProfile', ''); location.reload(); };
   }
+  function importBackup(onOk, onErr) {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+    inp.onchange = async () => {
+      try {
+        const d = JSON.parse(await inp.files[0].text());
+        if (d.type !== 'jerry-profile' || !d.profile || !d.profile.name) throw 0;
+        const list = profiles.list();
+        let prof = list.find(x => x.id === d.profile.id);
+        if (!prof) { prof = Object.assign({}, d.profile); if (!prof.id) prof.id = Date.now().toString(36); list.push(prof); }
+        else Object.assign(prof, d.profile);
+        profiles.save(list);
+        Object.entries(d.data || {}).forEach(([k, v]) => { if (PER_PROFILE.includes(k)) raw.set(profiles.prefix(prof.id) + k, v); });
+        onOk(prof.id);
+      } catch (e) { onErr(); }
+    };
+    inp.click();
+  }
+
+  function showSignIn() {
+    if (document.querySelector('.lock-screen')) return;
+    const list = profiles.list();
+    const el = document.createElement('div');
+    el.className = 'lock-screen';
+    el.innerHTML = `<form class="note-card lock-card" autocomplete="off">
+        <h3>Sign in</h3><p>Pick your profile to get your favorites and stats.</p>
+        ${list.length ? `<div class="p-list">${list.map(x => `<button type="button" class="p-pick" data-name="${esc(x.name)}">${avatarHtml(x)}<span>${esc(x.name)}</span></button>`).join('')}</div>` : ''}
+        <input class="field" id="siName" list="siNames" placeholder="profile name" autocomplete="username">
+        <datalist id="siNames">${list.map(x => `<option value="${esc(x.name)}">`).join('')}</datalist>
+        <input class="field" type="password" id="siPw" placeholder="password (if you have one)" autocomplete="current-password">
+        <div class="pe-actions"><button class="btn red" type="submit">Sign in</button><button class="btn" type="button" id="siGuest">Continue as guest</button></div>
+        <div class="pe-actions"><button class="btn" type="button" id="siNew">＋ Make a profile</button><button class="btn" type="button" id="siLoad">📂 Load a backup</button></div>
+        <p class="pe-err" id="siErr"></p></form>`;
+    document.body.appendChild(el);
+    const $$ = q => el.querySelector(q), err = t => { $$('#siErr').textContent = t; };
+    const guest = () => { try { sessionStorage.setItem('jerry.guestOk', '1'); } catch (e) {} el.remove(); };
+    el.querySelectorAll('.p-pick').forEach(b => b.onclick = () => { $$('#siName').value = b.dataset.name; $$('#siPw').focus(); });
+    $$('#siName').focus();
+    $$('form').onsubmit = async e => {
+      e.preventDefault();
+      const name = $$('#siName').value.trim().toLowerCase();
+      const p = list.find(x => x.name.toLowerCase() === name);
+      if (!p) return err(name ? "I can't find a profile with that name." : 'Type your profile name first.');
+      if (p.pw && !(await checkPw(p, $$('#siPw').value))) { err('Wrong password.'); $$('#siPw').select(); return; }
+      unlock(p.id); raw.set('jerry.activeProfile', p.id); location.reload();
+    };
+    $$('#siGuest').onclick = guest;
+    $$('#siNew').onclick = () => { guest(); if (window.openProfileEditor) window.openProfileEditor(); };
+    $$('#siLoad').onclick = () => importBackup(id => { unlock(id); raw.set('jerry.activeProfile', id); location.reload(); }, () => err("That file isn't a profile backup."));
+  }
+  const guestOk = () => { try { return !!sessionStorage.getItem('jerry.guestOk'); } catch (e) { return true; } };
   function lockCheck() {
     const p = profiles.active();
     if (p && p.pw && !isUnlocked(p.id)) showLock(p);
+    else if (!p && profiles.list().length && !guestOk()) showSignIn();
     // auto-lock after being away from the tab
     document.addEventListener('visibilitychange', () => {
       const cur = profiles.active(), mins = settings().autoLock;
@@ -459,7 +548,7 @@ const SUBJECTS = {
             <h3>You're a guest</h3>
             <p>Make a profile to keep your favorites, recents and stats under your name.</p>
             <button class="btn red" id="pNew">＋ Make a profile</button>
-            <button class="btn" id="pImport">Load a backup file</button>
+            <button class="btn" id="pImport">Load a backup file</button>${list.length ? '<button class="btn" id="pSign">🔑 Sign in</button>' : ''}
           </div>` + (list.length ? `<div class="note-card"><h3>Profiles on this computer</h3><div class="p-list">${list.map(x =>
             `<button class="p-pick" data-id="${esc(x.id)}">${avatarHtml(x)}<span>${esc(x.name)}</span></button>`).join('')}</div></div>` : '');
       } else {
@@ -481,7 +570,7 @@ const SUBJECTS = {
             `<button class="p-pick ${x.id === p.id ? 'on' : ''}" data-id="${esc(x.id)}">${avatarHtml(x)}<span>${esc(x.name)}</span></button>`).join('')}
             <button class="p-pick" id="pNew"><span class="avatar">＋</span><span>New</span></button></div></div>`;
         $('pEdit').onclick = () => editor(p);
-        $('pOut').onclick = () => { lockAll(); switchTo(''); };
+        $('pOut').onclick = () => { lockAll(); try { sessionStorage.removeItem('jerry.guestOk'); } catch (e) {} switchTo(''); };
         const lk = $('pLock'); if (lk) lk.onclick = () => { lockAll(); showLock(p); };
         $('pDelete').onclick = () => {
           const b = $('pDelete');
@@ -498,24 +587,10 @@ const SUBJECTS = {
         };
       }
       const nb = $('pNew'); if (nb) nb.onclick = () => editor(null);
+      const sg = $('pSign'); if (sg) sg.onclick = () => { try { sessionStorage.removeItem('jerry.guestOk'); } catch (e) {} showSignIn(); };
+      window.openProfileEditor = () => { if (window.goView) window.goView('profile'); editor(null); };
       box.querySelectorAll('.p-pick[data-id]').forEach(b => b.onclick = () => switchTo(b.dataset.id));
-      $('pImport').onclick = () => {
-        const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
-        inp.onchange = async () => {
-          try {
-            const d = JSON.parse(await inp.files[0].text());
-            if (d.type !== 'jerry-profile' || !d.profile || !d.profile.name) throw 0;
-            const list = profiles.list();
-            let prof = list.find(x => x.id === d.profile.id);
-            if (!prof) { prof = Object.assign({}, d.profile); if (!prof.id) prof.id = Date.now().toString(36); list.push(prof); }
-            else Object.assign(prof, d.profile);
-            profiles.save(list);
-            Object.entries(d.data || {}).forEach(([k, v]) => { if (PER_PROFILE.includes(k)) raw.set(profiles.prefix(prof.id) + k, v); });
-            switchTo(prof.id);
-          } catch (e) { $('pImport').textContent = "That file isn't a profile backup"; }
-        };
-        inp.click();
-      };
+      $('pImport').onclick = () => importBackup(id => switchTo(id), () => { $('pImport').textContent = "That file isn't a profile backup"; });
     }
     show();
     paintSideAvatar();
@@ -544,52 +619,62 @@ const SUBJECTS = {
     banner.restart();
   }
 
-  // ---------------- play page ----------------
-  async function play() {
+  // ---------------- the player (a page inside the page) ----------------
+  let playing = null, openProjectRef = null;
+  function closePlayer() {
+    if (!playing) return;
+    clearInterval(playing.timer);
+    if (playing.blob) URL.revokeObjectURL(playing.blob);
+    const f = $('frame'); f.onload = null; f.src = 'about:blank';
+    $('playExtra').innerHTML = '';
+    playing = null;
+  }
+  async function startPlay(g) {
+    closePlayer();
+    const me = playing = { id: g.id, blob: null, timer: 0 };
+    const frame = $('frame'), loader = $('loader');
+    loader.hidden = false; $('prog').style.width = '0'; $('msg').textContent = 'Sharpening pencils…'; $('small').textContent = '';
+    $('name').textContent = g.title;
     // wait for a locked profile to be unlocked before starting anything
     while (document.querySelector('.lock-screen')) await new Promise(r => setTimeout(r, 300));
-    const id = new URLSearchParams(location.search).get('g');
-    const g = byId[id];
-    if (!g) { $('name').textContent = 'Project not found'; $('msg').textContent = "Couldn't find that one. Head back and pick another!"; return; }
-    document.title = g.title + " | Jerry's School Projects";
-    applyCloak();
-    $('name').textContent = g.title;
+    if (playing !== me) return;
     if (!settings().privateMode) { // private mode: don't save recents or stats
-      store.set('recent', [g.id, ...store.get('recent', []).filter(x => x !== id && x !== g.id)].slice(0, 21));
+      store.set('recent', [g.id, ...store.get('recent', []).filter(x => x !== g.id)].slice(0, 21));
       const plays = store.get('plays', {}); plays[g.id] = (plays[g.id] || 0) + 1; store.set('plays', plays);
       // count time spent while the tab is visible
-      setInterval(() => { if (document.visibilityState === 'visible' && !document.querySelector('.lock-screen')) store.set('seconds', store.get('seconds', 0) + 15); }, 15000);
+      me.timer = setInterval(() => { if (document.visibilityState === 'visible' && !document.querySelector('.lock-screen')) store.set('seconds', store.get('seconds', 0) + 15); }, 15000);
     }
     const favBtn = $('favBtn');
-    const paintFav = () => favBtn.textContent = favs.has(id) ? '★ Favorited' : '☆ Favorite';
+    const paintFav = () => favBtn.textContent = favs.has(g.id) ? '★ Favorited' : '☆ Favorite';
     paintFav();
-    favBtn.onclick = () => { favs.has(id) ? favs.delete(id) : favs.add(id); saveFavs(); paintFav(); };
+    favBtn.onclick = () => { favs.has(g.id) ? favs.delete(g.id) : favs.add(g.id); saveFavs(); paintFav(); };
     $('full').onclick = () => { const b = $('box'); (b.requestFullscreen || b.webkitRequestFullscreen).call(b); };
-    const frame = $('frame');
     let src = null;
     $('reload').onclick = () => { if (src) { frame.src = 'about:blank'; setTimeout(() => frame.src = src, 30); } };
+    const shown = () => { frame.onload = () => { loader.hidden = true; }; };
 
     if (g.src === 'local' || g.src === 'embed') {
       if (g.src === 'embed') {
         // games hosted on another website: add an "open in new tab" button in case that site blocks being shown here
         const a = document.createElement('a');
         a.className = 'btn'; a.href = g.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = '↗ New tab';
-        $('full').before(a);
+        $('playExtra').appendChild(a);
         $('msg').textContent = 'Loading ' + g.title + '…';
         $('small').textContent = 'This one comes from another website. If it stays blank, use the New tab button.';
       }
-      src = g.url; frame.src = src; frame.onload = () => { const l = $('loader'); if (l) l.remove(); }; return;
+      src = g.url; shown(); frame.src = src; return;
     }
     // Games from the Offline-HTML-Games-Pack repo are single big HTML files.
     // Download them, then run them from a blob URL. Saved in the browser cache after the first time.
     $('msg').textContent = 'Copying ' + g.title + ' into your notebook…';
     $('small').textContent = `${g.mb} MB. Big projects can take a minute the first time, then they load fast.`;
     try {
-      const html = await fetchWithProgress(g.url, p => $('prog').style.width = Math.round(p * 100) + '%');
-      src = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-      frame.src = src;
-      $('loader').remove();
+      const html = await fetchWithProgress(g.url, p => { if (playing === me) $('prog').style.width = Math.round(p * 100) + '%'; });
+      if (playing !== me) return;
+      src = me.blob = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+      shown(); frame.src = src;
     } catch (err) {
+      if (playing !== me) return;
       $('msg').textContent = 'Uh oh, this project didn’t load.';
       $('small').innerHTML = 'Your network might be blocking it. Try again later, or <a href="' + esc(g.url) + '" target="_blank">open the file directly</a>.';
       console.error(err);
@@ -620,6 +705,6 @@ const SUBJECTS = {
   applyConfirmLeave();
   lockCheck();
   if (inBlank) document.documentElement.classList.add('in-blank');
-  document.body.classList.contains('play') ? play() : home();
+  home();
   autoBlank();
 })();

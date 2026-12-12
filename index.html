@@ -87,6 +87,28 @@
       <div class="settings" id="profileBox"></div>
     </section>
 
+    <!-- ============ PLAYER (in-page, so the address bar never changes) ============ -->
+    <section class="view play-view" data-view="play" hidden>
+      <div class="play-bar">
+        <button class="btn" id="playBack">← All projects</button>
+        <h1 id="name">Loading…</h1>
+        <button class="btn" id="favBtn">☆ Favorite</button>
+        <button class="btn" id="reload">↻ Restart</button>
+        <span id="playExtra"></span>
+        <button class="btn red" id="full">⛶ Fullscreen</button>
+      </div>
+      <div class="frame-box" id="box">
+        <iframe id="frame" allow="fullscreen; autoplay; gamepad; pointer-lock" allowfullscreen></iframe>
+        <div class="loader" id="loader">
+          <div>
+            <div class="msg" id="msg">Sharpening pencils…</div>
+            <div class="bar"><div id="prog"></div></div>
+            <small id="small"></small>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ============ SETTINGS ============ -->
     <section class="view" data-view="settings" hidden>
       <h2 class="page-title">Settings</h2>

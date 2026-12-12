@@ -354,3 +354,12 @@ html.chalk .goty-info, html.chalk .note-card .field { color: #262b52; }
 html.chalk .btn { background: #f7f5ee; color: #262b52; }
 html.chalk .btn.red { background: var(--red-pen); color: #fff; }
 .note-card p.pe-err, .lock-card p.pe-err { color: var(--red-pen); font-weight: bold; }
+
+/* in-page player */
+.loader[hidden] { display: none; }
+.play-view:not([hidden]) { display: flex; flex-direction: column; height: calc(100vh - 40px); }
+.play-view .play-bar { padding-top: 0; }
+.play-view .frame-box { min-height: 300px; }
+body.playing { overflow: hidden; }
+body.playing .foot { display: none; }
+@media (max-width: 700px) { .play-view:not([hidden]) { height: calc(100vh - 130px); } }
