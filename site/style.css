@@ -273,7 +273,23 @@ body.no-bg { --background-image: none; }
 .goty-info h2 { font-family: "Marker", cursive; font-weight: normal; font-size: clamp(28px, 3vw, 44px); margin: 0; line-height: 1.05; }
 .goty-info p { margin: 0 0 12px; color: var(--pencil); font-family: "Hand", cursive; font-size: 20px; }
 .goty-info .btn { align-self: flex-start; font-size: 24px; }
+.goty-card > * { transition: opacity .25s; }
+.goty-card.swap > * { opacity: 0; }
+.goty-arrow {
+  position: absolute; top: 50%; z-index: 3; width: 46px; height: 46px; margin-top: -23px; padding: 0; display: grid; place-items: center;
+  border-radius: 50%; border: 2px solid var(--ink); background: #fff; color: var(--ink);
+  box-shadow: 2px 3px 0 rgba(38,43,82,.35); cursor: pointer; transition: transform .15s, background .15s;
+}
+.goty-arrow:hover { background: var(--red-pen); color: #fff; transform: scale(1.1); }
+.goty-arrow.prev { left: -20px; }
+.goty-arrow.next { right: -20px; }
+.goty-dots { position: absolute; left: 16px; bottom: 12px; z-index: 3; display: flex; gap: 7px; }
+.goty-dots button { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--ink); background: #fff; padding: 0; opacity: .8; cursor: pointer; }
+.goty-dots button.on { background: var(--red-pen); opacity: 1; }
 @media (max-width: 700px) {
+  .goty-arrow { top: 28%; }
+  .goty-arrow.prev { left: -10px; }
+  .goty-arrow.next { right: -10px; }
   .goty-card { grid-template-columns: 1fr; }
   .goty-card img { border-right: 0; border-bottom: 3px solid var(--ink); min-height: 0; aspect-ratio: 16 / 9; }
 }

@@ -29,8 +29,9 @@ window.EXTRA_GAMES = [
   },
 ];
 
-// GAME OF THE YEAR: the big featured game on the Home page. Put any game's id here.
-window.GAME_OF_THE_YEAR = 'fnf-bikini-horrors-web';
+// GAME OF THE YEAR: the big featured box on the Home page. Put game ids here; with more than one,
+// the box slides between them (arrows on each side, dots underneath).
+window.GAME_OF_THE_YEAR = ['fnf-bikini-horrors-web', 'frickbears-3'];
 
 // Old game ids that now point to another game, so old links, favorites and recents keep working.
 window.GAME_ALIASES = { 'fnf-bikini-horrors-v4': 'fnf-bikini-horrors-web' };
