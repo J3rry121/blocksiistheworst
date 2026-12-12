@@ -15,6 +15,7 @@
       <div id="menuBg"></div>
       <div class="menuLeft">
         <div class="logo">BIKINI <span>HORRORS</span></div>
+        <button id="gameMenuBtn">← Back to the game menu</button>
         <input id="search" placeholder="Search songs…" autocomplete="off">
         <ul id="songs"></ul>
       </div>
@@ -40,7 +41,7 @@
         <h1>PAUSED</h1>
         <button data-act="resume">Resume</button>
         <button data-act="restart">Restart song</button>
-        <button data-act="menu">Back to song list</button>
+        <button data-act="menu">Back to menu</button>
       </div>
     </div>
     <div id="over" class="screen dim hidden">
@@ -48,17 +49,19 @@
         <h1 id="overTitle">GAME OVER</h1>
         <p id="overStats"></p>
         <button data-act="restart">Try again</button>
-        <button data-act="menu">Back to song list</button>
+        <button data-act="menu">Back to menu</button>
       </div>
     </div>
     <div id="fps"></div>
     <div id="touch" class="hidden"><div></div><div></div><div></div><div></div></div>
+    <div id="menuPad" class="hidden"><button data-k="ArrowLeft">◀</button><button data-k="ArrowUp">▲</button><button data-k="ArrowDown">▼</button><button data-k="ArrowRight">▶</button><button data-k="Enter">OK</button><button data-k="Escape">Back</button></div>
   </div>
 </div>
 <video id="video" playsinline crossorigin="anonymous"></video>
-<script src="hscript.js?v=10"></script>
-<script src="engine.js?v=10"></script>
-<script src="flixel.js?v=10"></script>
-<script src="scripts.js?v=10"></script>
+<script src="hscript.js?v=11"></script>
+<script src="engine.js?v=11"></script>
+<script src="flixel.js?v=11"></script>
+<script src="scripts.js?v=11"></script>
+<script src="states.js?v=11"></script>
 </body>
 </html>

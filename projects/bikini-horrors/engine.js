@@ -403,10 +403,10 @@ let lastFrame = performance.now(), fpsCount = 0, fpsAt = 0;
 
 // The game is split into several files. If the browser kept an old index.html from its cache, the newer
 // files it needs may be missing: load them here so a stale page still works.
-const VERSION = '10';
+const VERSION = '11';
 async function ensureParts() {
   if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
-  const parts = [['hscript.js', () => typeof HScript !== 'undefined'], ['flixel.js', () => typeof resetFlx !== 'undefined'], ['scripts.js', () => typeof loadSongScripts !== 'undefined']];
+  const parts = [['hscript.js', () => typeof HScript !== 'undefined'], ['flixel.js', () => typeof resetFlx !== 'undefined'], ['scripts.js', () => typeof loadSongScripts !== 'undefined'], ['states.js', () => typeof goState !== 'undefined']];
   for (const [file, ok] of parts) {
     if (ok()) continue;
     await new Promise((res, rej) => { const el = document.createElement('script'); el.src = file + '?v=' + VERSION; el.onload = res; el.onerror = () => rej(new Error('Could not load ' + file)); document.head.appendChild(el); });
@@ -417,12 +417,14 @@ async function boot() {
   $('loadText').textContent = 'Loading song list…';
   $('loading').classList.remove('hidden'); $('menu').classList.add('hidden');
   try {
-    const [files, songs] = await Promise.all([
+    const [files, songs, dims] = await Promise.all([
       fetch(BASE + 'manifest.json').then((r) => r.json()),
       fetch(BASE + 'songs.json').then((r) => r.json()),
+      fetch(BASE + 'dims.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
     ]);
-    FILES = new Set(files); FILES_LC = null; SONGS = songs;
+    FILES = new Set(files); FILES_LC = null; SONGS = songs; DIMS = dims || {};
     for (const so of SONGS) {
+      so.displayName = so.name; // the name the mod's own menus use
       // Names that are just the folder name ("rent-due") get spaces and capitals ("Rent Due").
       if (so.name && so.name.toLowerCase() === so.id.toLowerCase() && /-/.test(so.name)) so.name = so.name.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
       Object.assign(so, SONG_NAMES[so.id] || {});
@@ -433,6 +435,27 @@ async function boot() {
   $('loading').classList.add('hidden');
   buildMenu();
   requestAnimationFrame(frame);
+  if (/classic/.test(location.hash)) { MENU.mode = 'classic'; showMenu(); return; }
+  // Sound and video need a click first, so start on a title card.
+  waitingStart = true;
+  try { await initMenus(); } catch (e) { console.error(e); }
+  const go = () => {
+    if (!waitingStart) return; waitingStart = false;
+    AC.resume();
+    if (!MENU.ready) { showClassic(); return; }
+    goState(firstState());
+  };
+  $('game').addEventListener('click', go, { once: true });
+  document.addEventListener('keydown', function k(e) { if (e.key === 'Enter' || e.key === ' ') { document.removeEventListener('keydown', k); go(); } });
+}
+let waitingStart = false;
+function drawStartCard() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
+  ctx.font = `700 54px ${UI_FONT}`; ctx.fillText('BIKINI HORRORS', W / 2, H / 2 - 20);
+  ctx.globalAlpha = 0.6 + 0.4 * Math.sin(performance.now() / 300);
+  ctx.font = `700 24px ${UI_FONT}`; ctx.fillText(MENU.ready ? 'Click or press Enter to start' : 'Loading…', W / 2, H / 2 + 40);
+  ctx.globalAlpha = 1;
 }
 
 // ---------------------------------------------------------------- menu
@@ -445,9 +468,9 @@ function buildMenu() {
   $('optOffset').value = opts.offset || 0; $('optOffset').onchange = () => { opts.offset = +$('optOffset').value || 0; saveOpts(); };
   $('search').oninput = () => { menuSel = 0; renderSongs(); };
   $('playBtn').onclick = () => playSelected();
+  $('gameMenuBtn').onclick = () => backToModMenus();
   const last = SONGS.findIndex((s) => s.id === opts.last); if (last >= 0) menuSel = last;
   renderSongs();
-  showMenu();
 }
 const saveOpts = () => localStorage.setItem('bh-opts', JSON.stringify(opts));
 function visibleSongs() {
@@ -683,12 +706,31 @@ function resumeGame() {
   startAudio(G.pausedAt + (opts.offset || 0)); G.state = 'playing';
   if (G.videoPaused) { $('video').play(); G.videoPaused = false; }
 }
+function backToMenu() {
+  if (MENU.mode === 'mod') { for (const id of ['pause', 'over']) $(id).classList.add('hidden'); stopSong(); goState('VersionHandler'); } else showMenu();
+}
 function restartSong() { const g = G; if (g) startSong(g.song, g.diff); }
+// Best score per song, read by the freeplay menus (FunkinSave.getSongHighscore).
+function saveHighscore(g, won) {
+  if (!won || opts.bot) { FlxG.save.flush(); return; }
+  const hs = saveData.highscores || (saveData.highscores = {});
+  const key = g.song.id.toLowerCase() + '|' + g.diff;
+  const acc = g.hits + g.misses ? g.accSum / (g.hits + g.misses) : 0;
+  if (!hs[key] || g.score > hs[key].score) hs[key] = { score: g.score, misses: g.misses, accuracy: acc };
+  FlxG.save.flush();
+}
 function endSong(won) {
   const g = G; if (!g || g.state === 'over') return;
   if (!won) { const e = scriptEvent('onGameOver', {}); if (e.cancelled) { g.health = 0.01; return; } }
-  else { callScripts('onSongEnd'); if (!saveData.clearedSongs.includes(g.song.id)) { saveData.clearedSongs.push(g.song.id); FlxG.save.flush(); } }
+  else {
+    callScripts('onSongEnd');
+    const id = g.song.id.toLowerCase();
+    if (!Array.isArray(saveData.clearedSongs)) saveData.clearedSongs = [];
+    if (!saveData.clearedSongs.includes(id)) saveData.clearedSongs.push(id);
+  }
+  saveHighscore(g, won);
   g.state = 'over'; stopAudio(); hideVideo();
+  if (won && songFinishedToMenu()) return; // the mod's menus take over (freeplay, or a cutscene screen)
   $('overTitle').textContent = won ? 'Song cleared!' : 'Game over';
   const acc = g.hits ? (g.accSum / (g.hits + g.misses) * 100).toFixed(2) : '0.00';
   $('overStats').textContent = `Score ${g.score} · Misses ${g.misses} · Accuracy ${acc}%`;
@@ -698,6 +740,7 @@ function endSong(won) {
 // ---------------------------------------------------------------- input
 const keyLane = (code) => KEYS.findIndex((k) => k.includes(code));
 document.addEventListener('keydown', (e) => {
+  if (waitingStart || (G && G.isMenu) || (!G && MENU.mode === 'mod')) { if (/^(Arrow|Space|Enter|Tab)/.test(e.code)) e.preventDefault(); return; }
   if (!G) {
     if ($('menu').classList.contains('hidden')) return;
     const list = visibleSongs();
@@ -715,14 +758,14 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
   press(lane);
 });
-document.addEventListener('keyup', (e) => { const lane = keyLane(e.code); if (lane >= 0 && G) release(lane); });
+document.addEventListener('keyup', (e) => { const lane = keyLane(e.code); if (lane >= 0 && G && !G.isMenu) release(lane); });
 document.querySelectorAll('#touch div').forEach((d, i) => {
   d.addEventListener('touchstart', (e) => { e.preventDefault(); press(i); });
   d.addEventListener('touchend', (e) => { e.preventDefault(); release(i); });
 });
 document.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => {
   const a = b.dataset.act;
-  if (a === 'resume') resumeGame(); else if (a === 'restart') restartSong(); else showMenu();
+  if (a === 'resume') resumeGame(); else if (a === 'restart') restartSong(); else backToMenu();
 }));
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
 
@@ -928,7 +971,10 @@ function frame(now) {
   const dt = Math.min(100, now - lastFrame); lastFrame = now;
   fpsCount++; if (now - fpsAt > 1000) { if (G && location.hash.includes('fps')) $('fps').textContent = fpsCount + ' FPS'; fpsCount = 0; fpsAt = now; }
   requestAnimationFrame(frame);
-  if (!G || G.state === 'loading') return;
+  if (waitingStart) { drawStartCard(); return; }
+  if (G && G.isMenu) { menuFrame(dt); endFrameInput(); applyPendingSwitch(); return; }
+  if (!G) { if (MENU.loading) drawMenuLoading(); endFrameInput(); applyPendingSwitch(); return; }
+  if (G.state === 'loading') return;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   const g = G;
@@ -954,6 +1000,8 @@ function frame(now) {
     if (g.state === 'playing' || g.state === 'countdown') update(g, dt);
     g.lastDt = dt; render(g, dt);
   } catch (e) { showError(e); }
+  endFrameInput();
+  applyPendingSwitch();
 }
 // If something breaks, say so on screen instead of leaving it black.
 let errShown = 0;

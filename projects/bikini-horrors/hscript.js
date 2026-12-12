@@ -95,7 +95,8 @@ const HScript = (() => {
       while (peek().t !== 'eof') { const s = statement(true); if (s) body.push(s); }
       return { k: 'block', body };
     }
-    function modifiers() { let st = false; while (peek().t === 'kw' && ['static', 'public', 'private', 'override', 'inline', 'dynamic', 'macro'].includes(peek().v)) { { const m = next().v; if (m === 'static' || m === 'public') st = true; } } return st; }
+    let realStatic = false;
+    function modifiers() { let st = false; realStatic = false; while (peek().t === 'kw' && ['static', 'public', 'private', 'override', 'inline', 'dynamic', 'macro'].includes(peek().v)) { { const m = next().v; if (m === 'static') realStatic = true; if (m === 'static' || m === 'public') st = true; } } return st; }
     function block() {
       expect('{'); const body = [];
       while (!is('}')) { if (peek().t === 'eof') fail('missing "}"'); const s = statement(); if (s) body.push(s); }
@@ -118,11 +119,14 @@ const HScript = (() => {
             p++; const decls = [];
             do {
               const name = ident(); if (is('(')) { let d = 0; do { if (is('(')) d++; else if (is(')')) d--; p++; } while (d); } // property accessors
-              maybeType(); const init = eat('=') ? expr() : null; decls.push({ name, init });
+              let isMap = false; if (eat(':')) { const t = peek(); isMap = (t.t === 'id' && /^(Map|IntMap|StringMap|ObjectMap)$/.test(t.v)); skipType(); }
+              let init = eat('=') ? expr() : null;
+              if (isMap && init && init.k === 'arr' && init.items.length === 0) init = { k: 'map', items: [] }; // "var m:Map<..> = []" is an empty map
+              decls.push({ name, init });
             } while (eat(','));
-            eat(';'); return { k: 'var', decls, isStatic };
+            eat(';'); return { k: 'var', decls, isStatic, realStatic };
           }
-          case 'function': if (peek(1).t === 'id' || peek(1).t === 'kw') { p++; const name = ident(); const fn = funcRest(name); eat(';'); return { k: 'fdecl', name, fn, isStatic }; } break;
+          case 'function': if (peek(1).t === 'id' || peek(1).t === 'kw') { p++; const name = ident(); const rs = realStatic; const fn = funcRest(name); eat(';'); return { k: 'fdecl', name, fn, isStatic, realStatic: rs }; } break;
           case 'if': { p++; expect('('); const c = expr(); expect(')'); const a = statement(); eat(';'); let b = null; if (eat('else')) b = statement(); return { k: 'if', c, a, b }; }
           case 'for': {
             p++; expect('(');
@@ -170,10 +174,24 @@ const HScript = (() => {
     // A case value: an expression that stops before the ":".
     function ternaryNoColon() { return binary(0); }
     function classDecl() {
-      // Classes appear only in menu scripts; skip their bodies.
-      p++; while (!is('{') && peek().t !== 'eof') p++;
-      if (is('{')) { let d = 0; do { if (is('{')) d++; else if (is('}')) d--; p++; } while (d && peek().t !== 'eof'); }
-      return null;
+      const kind = next().v;
+      if (kind !== 'class') { // typedef / enum / interface / abstract: skip
+        while (!is('{') && !is(';') && peek().t !== 'eof') p++;
+        if (is('{')) { let d = 0; do { if (is('{')) d++; else if (is('}')) d--; p++; } while (d && peek().t !== 'eof'); } else eat(';');
+        return null;
+      }
+      const name = ident();
+      if (is('<')) { let d = 0; do { if (is('<')) d++; else if (is('>')) d--; p++; } while (d); }
+      let ext = null;
+      while (!is('{') && peek().t !== 'eof') { const x = next(); if (x.v === 'extends') ext = ident(); }
+      expect('{'); const members = [];
+      while (!is('}')) {
+        if (peek().t === 'eof') fail('missing "}"');
+        const m = statement();
+        if (m && (m.k === 'var' || m.k === 'fdecl')) members.push(m);
+      }
+      p++;
+      return { k: 'class', name, ext, members };
     }
     function funcRest(name) {
       if (is('<')) skipType && (function () { let d = 0; do { if (is('<')) d++; else if (is('>')) d--; p++; } while (d); })();
@@ -417,6 +435,13 @@ const HScript = (() => {
     return String(v);
   }
 
+  // A scope backed by an object's fields (class statics, or an instance's fields inside its methods).
+  class ObjScope extends Scope {
+    constructor(parent, obj) {
+      super(parent);
+      this.vars = { has: (k) => k === '__this' || (obj != null && Object.prototype.hasOwnProperty.call(obj, k)), get: (k) => (k === '__this' ? obj : obj[k]), set: (k, v) => { obj[k] = v; } };
+    }
+  }
   class Interp {
     constructor(globals, resolveClass) {
       this.globals = globals;       // Map shared lookups (game API)
@@ -459,6 +484,7 @@ const HScript = (() => {
         }
         case 'var': for (const d of s.decls) sc.vars.set(d.name, d.init ? this.eval(d.init, sc) : null); return undefined;
         case 'fdecl': sc.vars.set(s.name, this.makeFn(s.fn, sc)); return undefined;
+        case 'class': { const C = this.makeClass(s, sc); sc.vars.set(s.name, C); if (this.onClass) this.onClass(s.name, C); return undefined; }
         case 'expr': this.eval(s.e, sc); return undefined;
         case 'if': if (truthy(this.eval(s.c, sc))) return this.exec(s.a, sc); if (s.b) return this.exec(s.b, sc); return undefined;
         case 'for': {
@@ -510,6 +536,31 @@ const HScript = (() => {
         default: this.eval(s, sc); return undefined;
       }
     }
+    makeClass(s, sc) {
+      const self = this;
+      const C = { __className: s.name };
+      const statics = new ObjScope(sc, C);
+      const parent = s.ext ? (this.lookup(s.ext, sc) || this.resolveClass(s.ext, s.ext)) : null;
+      for (const m of s.members) {
+        if (!m.realStatic) continue;
+        if (m.k === 'fdecl') C[m.name] = this.makeFn(m.fn, statics);
+        else for (const d of m.decls) C[d.name] = d.init ? this.eval(d.init, statics) : null;
+      }
+      C.__new = (...args) => {
+        const inst = (parent && parent.__new) ? parent.__new() : {};
+        inst.__class = C;
+        const isc = new ObjScope(statics, inst);
+        for (const m of s.members) {
+          if (m.realStatic) continue;
+          if (m.k === 'var') { for (const d of m.decls) inst[d.name] = d.init ? self.eval(d.init, isc) : null; }
+          else if (m.name !== 'new') inst[m.name] = self.makeFn(m.fn, isc);
+        }
+        const ctor = s.members.find((m) => m.k === 'fdecl' && m.name === 'new' && !m.realStatic);
+        if (ctor) self.makeFn(ctor.fn, isc)(...args);
+        return inst;
+      };
+      return C;
+    }
     makeFn(fn, closure) {
       const self = this;
       const f = function (...args) {
@@ -543,7 +594,7 @@ const HScript = (() => {
         // Unknown names fall through to the game object (like PlayState fields).
         return { get: () => self.lookup(e.name, sc), set: (v) => { if (self.globalSet && self.globalSet(e.name, v)) return; self.scope.vars.set(e.name, v); } };
       }
-      if (e.k === 'field') { const o = this.eval(e.o, sc); return { get: () => getField(o, e.name, e.safe), set: (v) => setField(o, e.name, v) }; }
+      if (e.k === 'field') { const o = this.eval(e.o, sc); return { get: () => getField(o, e.name, e.safe), set: (v) => { if (o == null && e.safe) return; setField(o, e.name, v); } }; }
       if (e.k === 'index') {
         const o = this.eval(e.o, sc), i = this.eval(e.i, sc);
         if (o instanceof Map) return { get: () => (o.has(i) ? o.get(i) : null), set: (v) => o.set(i, v) };
@@ -561,7 +612,7 @@ const HScript = (() => {
           const v = this.lookup(e.name, sc);
           return v === undefined ? null : v;
         }
-        case 'this': return this.thisObj;
+        case 'this': { const t = sc.find('__this'); return t ? t.vars.get('__this') : this.thisObj; }
         case 'paren': return this.eval(e.e, sc);
         case 'field': {
           // Package paths like flixel.util.FlxColor.RED resolve to classes.
