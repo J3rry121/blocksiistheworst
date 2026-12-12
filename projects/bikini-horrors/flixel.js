@@ -367,6 +367,15 @@ FlxSprite.__new = (...a) => new FlxSprite(...a);
 const _spriteDraw = Sprite.prototype.draw;
 Sprite.prototype.draw = function (c, cam) {
   if (!this.visible || this.exists === false || this.alpha <= 0) return;
+  // Codename's zoomFactor: 0 = the camera's zoom doesn't scale this sprite (screen overlays), 1 = normal.
+  const zf = this.zoomFactor;
+  if (zf != null && zf !== 1 && cam && cam.zoom && cam.zoom !== 1 && this.zoomFactorEnabled !== false) {
+    const k = Math.max(0, (1 - zf) / cam.zoom + zf), ox = (cam.width || W) / 2, oy = (cam.height || H) / 2;
+    c.save(); c.translate(ox, oy); c.scale(k, k); c.translate(-ox, -oy);
+    const view = cam.view; cam.view = null; this.zoomFactor = 1; // the off-screen check assumes normal zoom
+    try { this.draw(c, cam); } finally { this.zoomFactor = zf; cam.view = view; c.restore(); }
+    return;
+  }
   if (this._shader && typeof drawShaderSprite === 'function' && drawShaderSprite(this, c, cam)) return;
   if (this.solid) {
     const s = this.solid;
@@ -738,7 +747,87 @@ function anyStub() {
   const p = new Proxy(g, { get: (t, k) => (k in t ? t[k] : (typeof k !== 'string' || k.startsWith('__') ? undefined : /Range|velocity|speed|lifespan|alpha|scale|color|angle|drag|acceleration|elasticity|launchAngle|angularVelocity/.test(k) ? (t[k] = range()) : () => p)), set: (t, k, v) => { t[k] = v; return true; } });
   return p;
 }
-const FlxTypedEmitter = { __new: () => { const e = anyStub(); return e; } };
+// Particles (FlxTypedEmitter): girona/aloha/who stages throw birds, rain and folders with these.
+class FlxParticle extends FlxSprite {
+  constructor() { super(); this.exists = false; this.alive = false; this.lifespan = 0; this.age = 0; }
+}
+FlxParticle.__new = () => new FlxParticle();
+function emitRange(n) { // FlxRangeBounds-like: set(min..., max...) with start/end halves for alpha and scale
+  const r = { active: true, args: [], set(...a) { this.args = a; this.start.set(...a.slice(0, 2)); return this; } };
+  r.start = { min: 0, max: 0, set(a, b) { this.min = a; this.max = b == null ? a : b; } };
+  r.end = { min: 0, max: 0, set(a, b) { this.min = a; this.max = b == null ? a : b; } };
+  r.set = function (...a) { this.args = a; return this; };
+  r.n = n; return r;
+}
+class FlxTypedEmitterImpl extends FlxGroup {
+  constructor(x = 0, y = 0, size = 0) {
+    super(); this.x = x; this.y = y; this.width = 0; this.height = 0; this.maxSize = size; this.launchMode = 1;
+    this.emitting = false; this._timer = 0; this.frequency = 0.1; this._quantity = 0; this._count = 0;
+    for (const k of ['velocity', 'speed', 'lifespan', 'angle', 'angularVelocity', 'acceleration', 'drag', 'elasticity', 'color', 'launchAngle', 'angularAcceleration', 'angularDrag', 'scale']) this[k] = emitRange(k);
+    this.alphaRange = emitRange('alpha'); this.keepScaleRatio = false; this.immovable = false; this.autoUpdateHitbox = false; this.allowCollisions = 0;
+  }
+  // FlxGroup has its own alpha number; the emitter's alpha is the particle alpha range.
+  get alpha() { return this.alphaRange; } set alpha(v) {}
+  loadParticles(graphic, quantity = 50, bakedRotations = 16, multiple = false) {
+    for (let i = 0; i < quantity; i++) { const pt = new FlxParticle(); if (graphic) pt.loadGraphic(graphic); this.add(pt); }
+    return this;
+  }
+  makeParticles(w = 2, h = 2, color = 0xFFFFFFFF, quantity = 50) {
+    for (let i = 0; i < quantity; i++) { const pt = new FlxParticle(); pt.makeGraphic(w, h, color); this.add(pt); }
+    return this;
+  }
+  add(o) { if (o && o.lifespan === undefined) { o.exists = false; o.alive = false; } return super.add(o); }
+  start(explode = true, frequency = 0.1, quantity = 0) {
+    this.emitting = true; this.exists = true; this._explode = explode; this.frequency = frequency; this._quantity = quantity; this._count = 0; this._timer = 0;
+    if (explode) { const n = quantity || this.members.length; for (let i = 0; i < n; i++) this.emitParticle(); this.emitting = false; }
+    return this;
+  }
+  stop() { this.emitting = false; }
+  setPosition(x = 0, y = 0) { this.x = x; this.y = y; }
+  setSize(w, h) { this.width = w; this.height = h; }
+  focusOn(o) { if (o) { this.x = o.x + (o.width || 0) / 2; this.y = o.y + (o.height || 0) / 2; } }
+  emitParticle() {
+    const pt = this.members.find((m) => m && m.exists === false) || this.members.find((m) => m && m.alive === false);
+    if (!pt) return null;
+    const rnd = (a, b) => (b == null ? +a || 0 : (+a || 0) + Math.random() * ((+b || 0) - (+a || 0)));
+    pt.exists = true; pt.alive = true; pt.visible = true; pt.age = 0;
+    pt.x = this.x + Math.random() * this.width - (pt.width || 0) / 2; pt.y = this.y + Math.random() * this.height - (pt.height || 0) / 2;
+    const v = this.velocity.args; pt.velocity.x = rnd(v[0], v.length >= 4 ? v[2] : v[0]); pt.velocity.y = rnd(v[1], v.length >= 4 ? v[3] : v[1]);
+    const ls = this.lifespan.args; pt.lifespan = ls.length ? rnd(ls[0], ls[1]) : 3;
+    const av = this.angularVelocity.args; if (av.length) pt.angularVelocity = rnd(av[0], av[1]);
+    const an = this.angle.args; if (an.length) pt.angle = rnd(an[0], an[1]);
+    const al = this.alphaRange.args; pt._a0 = al.length ? rnd(al[0], al[1]) : 1; pt._a1 = al.length >= 4 ? rnd(al[2], al[3]) : pt._a0; pt.alpha = pt._a0;
+    const sc = this.scale.args; if (sc.length >= 2) { const k = rnd(sc[0], sc.length >= 4 ? sc[2] : sc[0]); pt.scale.set(k, this.keepScaleRatio || sc.length < 4 ? k : rnd(sc[1], sc[3])); }
+    if (this.cameras && !pt.cameras) pt.cameras = this.cameras;
+    if (pt.onEmit) safeCall(pt.onEmit);
+    return pt;
+  }
+  update(dt) {
+    if (this.emitting && !this._explode) {
+      this._timer += dt / 1000;
+      const f = Math.max(0.005, +this.frequency || 0.1);
+      while (this._timer >= f) { this._timer -= f; if (!this._quantity || this._count < this._quantity) { this.emitParticle(); this._count++; } else { this.emitting = false; break; } }
+    }
+    for (const m of this.members) {
+      if (!m || m.exists === false) continue;
+      if (m.update) m.update(dt);
+      if (m.lifespan > 0) {
+        m.age += dt / 1000;
+        if (m._a0 !== m._a1) m.alpha = m._a0 + (m._a1 - m._a0) * Math.min(1, m.age / m.lifespan);
+        if (m.age >= m.lifespan) { m.exists = false; m.alive = false; }
+      }
+    }
+  }
+  draw(c, cam) {
+    if (!this.visible || this.exists === false) return;
+    for (const m of this.members) {
+      if (!m || m.exists === false) continue;
+      if (m.cameras && !m.cameras.includes(cam)) continue;
+      m.draw(c, cam);
+    }
+  }
+}
+const FlxTypedEmitter = { __new: (...a) => new FlxTypedEmitterImpl(...a) };
 const FlxEmitter = FlxTypedEmitter;
 const FlxTrail = { __new: () => { const g = new FlxGroup(); g.resetTrail = () => {}; return g; } };
 
@@ -774,7 +863,7 @@ Sprite.prototype.play = function (name, force) { if (!this.atlas) { this.wantAni
 // ------------------------------------------------------------ class lookup for scripts
 const SCRIPT_CLASSES = {
   FlxSprite, FunkinSprite, FlxText, FunkinText, FlxGroup, FlxTypedGroup, FlxSpriteGroup, FlxTypedSpriteGroup, FlxCamera, FlxSound, FlxTimer, FlxTween, FlxEase, FlxColor, FlxG, FlxMath,
-  FlxPoint, FlxRect, FlxAxes, FlxTextBorderStyle, FlxTextAlign, FlxTweenType, FlxBar, FlxBarFillDirection, FlxBackdrop, FlxTrail, FlxTypedEmitter, FlxEmitter, FlxEmitterMode: { SQUARE: 0, CIRCLE: 1 }, Std, StringTools, Reflect, Type: HxType, Lambda, Math: HxMath,
+  FlxPoint, FlxRect, FlxAxes, FlxTextBorderStyle, FlxTextAlign, FlxTweenType, FlxBar, FlxBarFillDirection, FlxBackdrop, FlxTrail, FlxTypedEmitter, FlxEmitter, FlxParticle, FlxEmitterMode: { SQUARE: 0, CIRCLE: 1 }, Std, StringTools, Reflect, Type: HxType, Lambda, Math: HxMath,
   Paths, Assets, Options, CustomShader, FunkinShader, WindowUtils, Date: { now: () => ({ getTime: () => Date.now(), getHours: () => new Date().getHours(), getMinutes: () => new Date().getMinutes(), getSeconds: () => new Date().getSeconds(), getDay: () => new Date().getDay(), getDate: () => new Date().getDate(), getMonth: () => new Date().getMonth(), getFullYear: () => new Date().getFullYear() }) },
   Sys: { time: () => Date.now() / 1000, cpuTime: () => performance.now() / 1000, getEnv: () => null, sleep() {} }, Timer: { stamp: () => performance.now() / 1000 },
   FlxAngle: { asRadians: (d) => d * Math.PI / 180, asDegrees: (r) => r * 180 / Math.PI, TO_RAD: Math.PI / 180, TO_DEG: 180 / Math.PI, angleBetween: (a, b, deg) => { const r = Math.atan2(b.y - a.y, b.x - a.x); return deg ? r * 180 / Math.PI : r; } },

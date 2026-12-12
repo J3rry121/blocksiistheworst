@@ -392,6 +392,7 @@ function stageSprite(atlas, n) {
   const sc = num(n, 'scroll', 1); s.scrollX = num(n, 'scrollx', sc); s.scrollY = num(n, 'scrolly', sc);
   const scale = num(n, 'scale', 1); s.sx = num(n, 'scalex', scale); s.sy = num(n, 'scaley', scale);
   s.alpha = num(n, 'alpha', 1); s.angle = num(n, 'angle'); s.flipX = bool(n, 'flipX');
+  if (n.hasAttribute('zoomfactor')) s.zoomFactor = num(n, 'zoomfactor', 1);
   s.smooth = bool(n, 'antialiasing', true);
   const blend = n.getAttribute('blend'); if (blend) s.blend = { add: 'lighter', multiply: 'multiply', screen: 'screen' }[blend] || null;
   s.name = n.getAttribute('name');
@@ -403,7 +404,11 @@ function stageSprite(atlas, n) {
   }
   const first = Object.keys(s.anims)[0];
   if (first) { s.idleAnim = first; s.play(first); }
-  else if (atlas.frames.length > 1 && s.type !== 'none') { s.addAnim('idle', '', 24, s.type === 'loop'); s.idleAnim = 'idle'; s.play('idle'); }
+  else if (atlas.frames.length > 1) {
+    // Like Codename: a sprite with no <anim> gets "idle" = every frame in XML order (Sandy's speech box in Rumbling).
+    s.addAnim('idle', '', 24, s.type === 'loop');
+    if (s.type !== 'none') { s.idleAnim = 'idle'; s.play('idle'); }
+  }
   if (bool(n, 'updateHitbox')) s.updateHitbox();
   return s;
 }
@@ -430,7 +435,7 @@ let lastFrame = performance.now(), fpsCount = 0, fpsAt = 0;
 
 // The game is split into several files. If the browser kept an old index.html from its cache, the newer
 // files it needs may be missing: load them here so a stale page still works.
-const VERSION = '18';
+const VERSION = '19';
 // index.html carries its own version. If it is older than this script, the browser served a cached page:
 // reload it once under a fresh address so the new page (and its buttons) arrive.
 function reloadIfStale() {
@@ -949,7 +954,7 @@ function hitNote(g, sl, n, t) {
   if (ev.showSplash && !opts.noSplash) addSplash(g, sl, n.lane);
   if (!sl.cpu) {
     g.score += r[2]; g.combo++; g.hits++; g.accSum += r[3];
-    g.health = Math.min(2, g.health + 0.023);
+    g.health = Math.min(2, g.health + (+ev.healthGain || 0)); // scripts change it (HorrorNote hurts)
     g.popups.push({ img: g.ratingImgs[r[0]], combo: g.combo, t: 0 });
     if (g.popups.length > 6) g.popups.shift();
   } else if (sl.isPlayer === false && g.drain) {
@@ -984,10 +989,11 @@ function missNote(g, sl, n, fromHold) {
   const ev = scriptEvent('onPlayerMiss', { note: n, character: sl.chars[0], characters: sl.chars, direction: n.lane, noteType: n.type, strumLineID: sl.ID, strumLine: sl, healthGain: -0.0475, playMissSound: true, muteVocals: true, animCancelled: false });
   if (ev.cancelled) return;
   g.misses++; g.combo = 0; g.score -= 10;
-  g.health -= fromHold ? 0.03 : 0.0475;
-  if (g.voiceGain) g.voiceGain.gain.value = 0;
-  for (const ch of sl.chars) ch.sing(n.lane, true);
-  playSound('sounds/missnote' + (1 + Math.floor(Math.random() * 3)), 0.3);
+  // Scripts set healthGain (ShootNote: -0.4).
+  g.health += fromHold && ev.healthGain === -0.0475 ? -0.03 : (+ev.healthGain || 0);
+  if (g.voiceGain && ev.muteVocals !== false) g.voiceGain.gain.value = 0;
+  if (!ev.animCancelled) for (const ch of sl.chars) ch.sing(n.lane, true);
+  if (ev.playMissSound !== false) playSound('sounds/missnote' + (1 + Math.floor(Math.random() * 3)), 0.3);
 }
 
 // ---------------------------------------------------------------- events
@@ -1254,7 +1260,7 @@ function update(g, dt) {
       const n = sl.notes[i];
       if (n.time > t + 50) break;
       if (sl.cpu) {
-        if (!n.hit && !n.missed && n.time <= t && n.type !== 'InvisNote' && !/Ghost|Horror|Shoot/i.test(n.type)) hitNote(g, sl, n, t);
+        if (!n.hit && !n.missed && n.time <= t && n.type !== 'InvisNote' && !/Ghost|Horror/i.test(n.type)) hitNote(g, sl, n, t);
         else if (!n.hit && n.time < t - HIT_WINDOW) n.missed = true;
       } else if (!n.hit && !n.missed && n.time < t - HIT_WINDOW) {
         if (/Ghost|Horror|InvisNote/i.test(n.type)) n.missed = true; else missNote(g, sl, n);
@@ -1405,7 +1411,9 @@ function drawStrumLine(g, sl) {
     const n = sl.notes[i];
     if (n.time > end) break;
     if (n.type === 'InvisNote' || n.visible === false || n.alpha <= 0) continue;
-    const strum = sl.strums[n.lane]; const ns = sl.noteSprites[n.lane] || sl.noteSprites[n.lane % 4];
+    const strum = sl.strums[n.lane]; const ls = sl.noteSprites[n.lane] || sl.noteSprites[n.lane % 4];
+    const tk = n.type && sl.typeSkins && sl.typeSkins[n.type] && sl.typeSkins[n.type][n.lane];
+    const ns = tk ? { ...tk, hold: tk.hold || ls.hold, end: tk.hold ? tk.end : ls.end, holdAtlas: tk.hold ? tk.holdAtlas : ls.holdAtlas, holdScale: tk.hold ? tk.holdScale : ls.holdScale } : ls;
     const sx = strum.x + strum.width / 2, sy = strum.y + strum.height / 2;
     // Sustain trail.
     if (n.len > 0 && !(n.missed && !n.holding && !sl.cpu && n.droppedHold)) {

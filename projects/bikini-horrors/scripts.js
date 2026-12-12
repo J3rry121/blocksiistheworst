@@ -51,6 +51,7 @@ async function loadSongScripts(g, track) {
     const snd = findFile(str.replace(/^sounds\//, 'sounds/').replace(/\.ogg$/, ''), ['.ogg']) || findFile('sounds/' + str.replace(/\.ogg$/, ''), ['.ogg']);
     if (snd) jobs.push(track(audioBuf(snd)));
   }
+  for (const t of g.chart.noteTypes || []) { const key = normImgPath('game/notes/' + t); if (t && findImage(key) && !SYNC_ATLAS.has(key)) jobs.push(track(assetAtlas(key))); }
   await Promise.all(jobs);
 
   g.scripts = [];
@@ -119,7 +120,7 @@ function resolveScriptClass(g, path, name) {
 // Scripts whose shader effects the web port can draw (shaders.js) see "gameplay shaders" switched on.
 const SHADER_SCRIPTS = /data\/stages\/a\.hx$/;
 function scriptGlobal(g, it, name) {
-  if (it.shared && it.shared.has(name)) return it.shared.get(name);
+  if (it && it.shared && it.shared.has(name)) return it.shared.get(name);
   if (name === 'Options' && it && SHADER_SCRIPTS.test(it.path || '')) return Object.assign(Object.create(Options), { gameplayShaders: true });
   const ps = g.ps;
   if (name in PS_FIELDS) return ps[name];
@@ -244,7 +245,7 @@ function buildScriptApis(g) {
 
 // Let the scripts restyle strums and notes (onStrumCreation / onNoteCreation), like Codename does when a song starts.
 function applySkinHooks(g) {
-  if (!g.scripts || !g.scripts.length) return;
+  if (!g.scripts || !g.scripts.length) { buildTypeSkins(g); return; }
   g.strumLines.forEach((sl, li) => {
     sl.strums.forEach((s, i) => {
       const ev = scriptEvent('onStrumCreation', { strum: s, strumID: i, player: li, strumLine: sl, sprite: 'game/notes/default', animPrefix: ['left', 'down', 'up', 'right'][i % 4] });
@@ -275,6 +276,35 @@ function applySkinHooks(g) {
         sl.skins[i] = { atlas: head.atlas, n: fr(head, 'scroll') || head.frame, scale: head.sx, smooth: false,
           hold: tail.atlas && fr(tail, 'hold'), end: tail.atlas && fr(tail, 'holdend'), holdAtlas: tail.atlas, holdScale: tail.sx };
       }
+    }
+  });
+  buildTypeSkins(g);
+}
+
+// A note type with its own picture (images/game/notes/<type>, like ShootNote's bullet) draws with it,
+// as Codename does; scripts can still pick another sprite in onNoteCreation.
+function buildTypeSkins(g) {
+  const types = (g.chart.noteTypes || []).filter(Boolean);
+  g.strumLines.forEach((sl, li) => {
+    sl.typeSkins = {};
+    for (const type of types) {
+      const own = 'game/notes/' + type;
+      const def = syncAtlas(own) ? own : 'game/notes/default';
+      const ev = g.scripts && g.scripts.length ? scriptEvent('onNoteCreation', { note: new FlxSprite(), strumID: 0, noteType: type, noteSprite: def, noteScale: 0.7, strumLineID: li, mustHit: !sl.cpu, animSuffix: '' }) : { noteSprite: def, noteScale: 0.7 };
+      if (ev.cancelled || ev.noteSprite === 'game/notes/default') continue;
+      const a = syncAtlas(ev.noteSprite); if (!a) continue;
+      const sc = (+ev.noteScale || 0.7) * (sl.data.strumScale || 1);
+      const lanes = [];
+      for (let i = 0; i < sl.strums.length; i++) {
+        const c = NOTE_COLORS[i % 4];
+        const t = new Sprite(a); t.addAnim('n', c + '0'); if (!t.has('n')) t.addAnim('n', c);
+        t.addAnim('hold', c + ' hold piece'); t.addAnim('end', c === 'purple' ? 'pruple end hold' : c + ' hold end'); if (!t.has('end')) t.addAnim('end', c + ' hold end');
+        const fr = (n) => t.anims[n] && t.anims[n].frames[0];
+        // A plain picture (no XML) is one frame: the whole image.
+        const n = fr('n') || (a.frames.length === 1 ? a.frames[0] : null);
+        if (n) lanes[i] = { atlas: a, n, hold: fr('hold'), end: fr('end'), holdAtlas: a, scale: sc, holdScale: sc, smooth: true };
+      }
+      if (lanes.length) sl.typeSkins[type] = lanes;
     }
   });
 }
