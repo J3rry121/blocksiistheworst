@@ -18,12 +18,13 @@ window.EXTRA_GAMES = [
   },
   {
     // Frickbears 3 (with the 4 Layers Down update), web port by Reeyuki.
-    // The game is about 1.7 GB, too big for this site, so it plays from Reeyuki's own page.
+    // The game is about 1.7 GB, too big for this site, so it plays from Jerry's copy (J3rry121/frickbears3port),
+    // which loads its big files from GitHub raw so it works where Reeyuki's page or jsDelivr is blocked.
     id: 'frickbears-3',
     title: 'Frickbears 3',
     cat: 'Horror',
     src: 'embed',
-    url: 'https://reeyuki.github.io/frickbears3port/',
+    url: 'https://j3rry121.github.io/frickbears3port/',
     img: 'site/assets/thumbs/frickbears-3.jpg',
   },
 ];
