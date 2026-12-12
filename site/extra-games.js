@@ -16,6 +16,16 @@ window.EXTRA_GAMES = [
     url: 'projects/bikini-horrors/',
     img: 'site/assets/thumbs/fnf-bikini-horrors-v4.jpg',
   },
+  {
+    // Frickbears 3 (with the 4 Layers Down update), web port by Reeyuki.
+    // The game is about 1.7 GB, too big for this site, so it plays from Reeyuki's own page.
+    id: 'frickbears-3',
+    title: 'Frickbears 3',
+    cat: 'Horror',
+    src: 'embed',
+    url: 'https://reeyuki.github.io/frickbears3port/',
+    img: 'site/assets/thumbs/frickbears-3.jpg',
+  },
 ];
 
 // GAME OF THE YEAR: the big featured game on the Home page. Put any game's id here.
