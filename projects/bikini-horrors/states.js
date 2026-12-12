@@ -476,13 +476,26 @@ function drawMenuLoading() {
     const cam = G && G.camGame; m.x = x + (cam ? cam.scroll.x : 0); m.y = y + (cam ? cam.scroll.y : 0);
   };
   cv.addEventListener('mousemove', move);
-  cv.addEventListener('mousedown', (e) => { move(e); if (e.button === 2) { FlxG.mouse.justPressedRight = true; FlxG.mouse.pressedRight = true; } else { FlxG.mouse.justPressed = true; FlxG.mouse.pressed = true; } });
+  cv.addEventListener('mousedown', (e) => { move(e); if (e.button === 2) { FlxG.mouse.justPressedRight = true; FlxG.mouse.pressedRight = true; } else { FlxG.mouse.justPressed = true; FlxG.mouse.pressed = true; freeplayClick(); } });
   window.addEventListener('mouseup', (e) => { if (e.button === 2) FlxG.mouse.pressedRight = false; else { FlxG.mouse.pressed = false; FlxG.mouse.justReleased = true; } });
   cv.addEventListener('wheel', (e) => { if (G && G.isMenu) { e.preventDefault(); FlxG.mouse.wheel = e.deltaY < 0 ? 1 : -1; } }, { passive: false });
-  cv.addEventListener('touchstart', (e) => { if (!G || !G.isMenu) return; move(e); FlxG.mouse.justPressed = true; FlxG.mouse.pressed = true; }, { passive: true });
+  cv.addEventListener('touchstart', (e) => { if (!G || !G.isMenu) return; move(e); FlxG.mouse.justPressed = true; FlxG.mouse.pressed = true; freeplayClick(); }, { passive: true });
   cv.addEventListener('touchend', () => { FlxG.mouse.pressed = false; FlxG.mouse.justReleased = true; });
   cv.addEventListener('contextmenu', (e) => { if (G && G.isMenu) e.preventDefault(); });
 })();
+// The mod's freeplay menus only take the keyboard. In the browser, clicking the song's cover picks it (like Enter).
+function freeplayClick() {
+  const c = G; if (!c || !c.isMenu || c.sub || !/^Freeplay(V\d)?$/.test(MENU.current || '')) return;
+  let bf = null;
+  for (const s of c.scripts || []) { const v = s.it && s.it.scope && s.it.scope.vars.get('baseFree'); if (v) { bf = v; break; } }
+  if (!bf) return;
+  const get = (k) => HScript.getField(bf, k);
+  if (get('selectFreeze') || get('selectingSong')) return;
+  const covers = get('covers'), cover = covers && covers[get('curSelected')];
+  if (!cover || !FlxG.mouse.overlaps(cover)) return;
+  keyState.pressed.add('Enter'); keyState.down.add('Enter');
+  setTimeout(() => { keyState.down.delete('Enter'); keyState.released.add('Enter'); }, 60);
+}
 // "Just pressed" lasts one frame.
 function endFrameInput() {
   syncMenuPad();

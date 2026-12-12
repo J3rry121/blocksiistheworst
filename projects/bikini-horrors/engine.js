@@ -422,7 +422,7 @@ let lastFrame = performance.now(), fpsCount = 0, fpsAt = 0;
 
 // The game is split into several files. If the browser kept an old index.html from its cache, the newer
 // files it needs may be missing: load them here so a stale page still works.
-const VERSION = '15';
+const VERSION = '16';
 // index.html carries its own version. If it is older than this script, the browser served a cached page:
 // reload it once under a fresh address so the new page (and its buttons) arrive.
 function reloadIfStale() {
@@ -444,9 +444,25 @@ async function ensureParts() {
     await new Promise((res, rej) => { const el = document.createElement('script'); el.src = file + '?v=' + VERSION; el.onload = res; el.onerror = () => rej(new Error('Could not load ' + file)); document.head.appendChild(el); });
   }
 }
+// GitHub Pages keeps pages in its cache for up to 10 minutes after an update. version.txt, asked for under a
+// fresh address, always comes from the server: if it names a newer version, load the page again under a fresh address.
+async function reloadIfOutdated() {
+  try {
+    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 2500);
+    const r = await fetch('version.txt?t=' + Date.now().toString(36), { cache: 'no-store', signal: ctl.signal }); clearTimeout(timer);
+    const latest = r.ok ? (await r.text()).trim() : '';
+    if (!/^\d+$/.test(latest) || +latest <= +VERSION) return false;
+    const key = 'bh-reloaded-' + latest;
+    if (sessionStorage.getItem(key)) return false;
+    sessionStorage.setItem(key, '1');
+    location.replace(location.pathname + '?r=' + latest + '-' + Date.now().toString(36) + location.hash);
+    return true;
+  } catch (e) { return false; }
+}
 async function boot() {
   if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
   if (reloadIfStale()) return;
+  if (await reloadIfOutdated()) return;
   try { await ensureParts(); } catch (e) { $('loadText').textContent = 'Could not load the game files. Check your connection and reload.'; return; }
   $('loadText').textContent = 'Loading song list…';
   $('loading').classList.remove('hidden'); $('menu').classList.add('hidden');
@@ -552,6 +568,7 @@ function showMenu() {
 async function startSong(song, diff) {
   AC.resume();
   stopSong();
+  for (const id of ['pause', 'over']) $(id).classList.add('hidden'); // Restart / Try again come from these panels
   $('menu').classList.add('hidden'); $('loading').classList.remove('hidden');
   const setProg = (t, f) => { $('loadText').textContent = t; $('loadBar').style.width = Math.round(f * 100) + '%'; };
   setProg('Loading chart…', 0.02);
