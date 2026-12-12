@@ -7,7 +7,9 @@ A paper-notebook themed game site (inspired by the Fundamental Paper Education v
   [Offline-HTML-Games-Pack](https://github.com/J3rry121/Offline-HTML-Games-Pack) repo download on demand and are cached after the first play.
 - **Background picture:** put it at `site/assets/background.jpg` (see `site/assets/README.md`). A logo can go at `site/assets/logo.png`.
 - Game list lives in `site/games.js`. `site/tools/make_game_list.py` rebuilds it from both repos.
-- Press `~` on any page to jump to Google Classroom.
+- **Banner pictures** (the rotating slideshow on Home) are listed in `index.html` (`HERO_IMAGES`) and live in `site/assets/`.
+- **Sidebar:** Home, Games, Settings. Add a page by adding a line to the `SIDEBAR` list at the top of `site/app.js`.
+- **Settings:** tab disguise, panic key (default `~`) and where it sends you, games per row, background on/off, clear favorites/recents.
 - The old homepage is kept at `classic.html`.
 
 ---
