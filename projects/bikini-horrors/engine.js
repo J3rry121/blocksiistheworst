@@ -39,8 +39,12 @@ function findFile(path, exts) {
       if (FILES.has(p)) return p;
     }
   }
+  // The mod was made on Windows, where file names ignore upper/lower case.
+  if (!FILES_LC) { FILES_LC = new Map(); for (const f of FILES) FILES_LC.set(f.toLowerCase(), f); }
+  for (const root of ['', 'base/']) for (const e of exts || ['']) { const f = FILES_LC.get((root + path + e).toLowerCase()); if (f) return f; }
   return null;
 }
+let FILES_LC = null;
 const findImage = (p) => findFile(p, ['.webp', '.png', '.jpg']);
 const url = (p) => BASE + p.split('/').map(encodeURIComponent).join('/');
 
@@ -184,8 +188,8 @@ class Sprite {
     const f = this.frame; if (!this.visible || this.alpha <= 0 || !f || !this.atlas || this.sx === 0 || this.sy === 0) return;
     const a = this.anim && this.anims[this.anim];
     const ox = this.baseW / 2, oy = this.baseH / 2;
-    const px = this.x - (cam ? cam.x * this.scrollX : 0) - this.offX - (a ? a.offX : 0) + ox;
-    const py = this.y - (cam ? cam.y * this.scrollY : 0) - this.offY - (a ? a.offY : 0) + oy;
+    const px = this.x - (cam ? cam.scroll.x * this.scrollX : 0) - this.offX - (a ? a.offX : 0) + ox;
+    const py = this.y - (cam ? cam.scroll.y * this.scrollY : 0) - this.offY - (a ? a.offY : 0) + oy;
     if (cam && cam.view) { // skip sprites that are off screen
       const r = (Math.max(f.fw, this.baseW) + Math.max(f.fh, this.baseH)) * Math.max(Math.abs(this.sx), Math.abs(this.sy));
       const v = cam.view; if (px + r < v.l || px - r > v.r || py + r < v.t || py - r > v.b) return;
@@ -219,7 +223,7 @@ class Solid {
   draw(c, cam) {
     if (!this.visible) return;
     c.save(); c.globalAlpha *= this.alpha; c.fillStyle = this.color;
-    c.fillRect(this.x - cam.x * this.scrollX, this.y - cam.y * this.scrollY, this.w, this.h); c.restore();
+    c.fillRect(this.x - cam.scroll.x * this.scrollX, this.y - cam.scroll.y * this.scrollY, this.w, this.h); c.restore();
   }
 }
 
@@ -249,18 +253,18 @@ async function loadCharacter(name, isPlayer) {
   const sprite = (xml && xml.getAttribute('sprite')) || name;
   const atlas = await loadAtlas('images/characters/' + sprite).catch(() => null) || await loadAtlas('images/characters/' + name).catch(() => null);
   const ch = new Sprite(atlas);
-  ch.name = name; ch.xml = xml;
+  ch.name = name; ch.xml = xml; ch.isChar = true; ch.curCharacter = name;
   const xmlPlayer = bool(xml, 'isPlayer');
   ch.isPlayer = isPlayer;
   const swap = isPlayer !== xmlPlayer;
-  ch.flipX = bool(xml, 'flipX') !== swap;
+  ch.flipX = bool(xml, 'flipX') !== isPlayer; // like Codename: player characters are mirrored once more
   ch.sx = ch.sy = num(xml, 'scale', 1);
   ch.smooth = bool(xml, 'antialiasing', true);
   ch.gx = num(xml, 'x'); ch.gy = num(xml, 'y');
   ch.camX = num(xml, 'camx'); ch.camY = num(xml, 'camy');
   ch.holdTime = num(xml, 'holdTime', 4);
   ch.icon = (xml && xml.getAttribute('icon')) || name;
-  ch.color = color(xml && xml.getAttribute('color'), isPlayer ? '#66ff33' : '#ff0000');
+  ch.iconColor = color(xml && xml.getAttribute('color'), isPlayer ? '#66ff33' : '#ff0000');
   if (xml) for (const a of xml.getElementsByTagName('anim')) {
     let n = a.getAttribute('name');
     if (swap) n = n.replace(/LEFT/, '\0').replace(/RIGHT/, 'LEFT').replace('\0', 'RIGHT');
@@ -311,15 +315,17 @@ async function loadIcon(name) {
 // ---------------------------------------------------------------- stage
 const DEFAULT_POS = { dad: [100, 100], boyfriend: [770, 100], girlfriend: [400, 130] };
 async function loadStage(name) {
-  const st = { zoom: 1.05, items: [], pos: {}, camStart: null };
+  const st = { zoom: 1.05, items: [], pos: {}, camStart: null, byName: {}, attrs: new Map(), folder: '' };
   const p = name && findFile('data/stages/' + name, ['.xml']);
   const xml = p && parseXML(await fetchText(p)).documentElement;
   for (const k in DEFAULT_POS) st.pos[k] = { x: DEFAULT_POS[k][0], y: DEFAULT_POS[k][1], scrollX: 1, scrollY: 1, camX: 0, camY: 0, scale: 1, flip: false, alpha: 1, order: 0 };
   if (!xml) { st.charOrder = ['girlfriend', 'dad', 'boyfriend']; return st; }
   st.zoom = num(xml, 'zoom', 1.05);
+  for (const a of xml.attributes) st.attrs.set(a.name, a.value);
   if (xml.hasAttribute('startCamPosX')) st.camStart = { x: num(xml, 'startCamPosX'), y: num(xml, 'startCamPosY') };
   let folder = xml.getAttribute('folder') || '';
-  if (folder && !folder.endsWith('/')) folder += '/';
+  folder = folder.replace(/\\/g, '/'); if (folder && !folder.endsWith('/')) folder += '/';
+  st.folder = folder;
   const jobs = [];
   st.charOrder = [];
   const walk = (el) => {
@@ -329,10 +335,13 @@ async function loadStage(name) {
         const name = n.getAttribute('sprite') || n.getAttribute('name');
         const item = { kind: 'sprite', el: n };
         st.items.push(item);
-        jobs.push(loadAtlas('images/' + folder + name).catch(() => loadAtlas('images/' + name)).then((atlas) => { if (atlas) item.obj = stageSprite(atlas, n); }).catch(() => {}));
+        const nm = n.getAttribute('name') || name;
+        jobs.push(loadAtlas('images/' + folder + name).catch(() => loadAtlas('images/' + name)).then((atlas) => { if (atlas) { item.obj = stageSprite(atlas, n); st.byName[nm] = item.obj; } }).catch(() => {}));
       } else if (tag === 'solid' || tag === 'box') {
-        const s = new Solid(num(n, 'x'), num(n, 'y'), num(n, 'width', 100), num(n, 'height', 100), color(n.getAttribute('color'), '#000000'));
+        const s = new FlxSprite(num(n, 'x'), num(n, 'y'));
+        s.makeGraphic(num(n, 'width', 100), num(n, 'height', 100), argb(n.getAttribute('color') || '#000000'));
         s.alpha = num(n, 'alpha', 1); const sc = num(n, 'scroll', 1); s.scrollX = num(n, 'scrollx', sc); s.scrollY = num(n, 'scrolly', sc);
+        s.name = n.getAttribute('name'); if (s.name) st.byName[s.name] = s;
         st.items.push({ kind: 'sprite', obj: s, el: n });
       } else if (/^(boyfriend|bf|dad|opponent|girlfriend|gf|char)$/.test(tag)) {
         const key = { bf: 'boyfriend', gf: 'girlfriend', opponent: 'dad' }[tag] || (tag === 'char' ? n.getAttribute('name') : tag);
@@ -387,6 +396,8 @@ class Conductor {
 
 // ---------------------------------------------------------------- game state
 let SONGS = [];
+// The mod has two Carmalands: the original and the remake. Name them so they can be told apart.
+const SONG_NAMES = { carmaland: { name: 'Carmaland (Old)', cover: 'carmaland-old' }, 'carmaland-retake': { name: 'Carmaland (New)', cover: 'carmaland' }, 'guater-game-lefa-mix': { name: 'Guater Game (Lefa Mix)' } };
 let G = null; // current song state
 let lastFrame = performance.now(), fpsCount = 0, fpsAt = 0;
 
@@ -398,7 +409,12 @@ async function boot() {
       fetch(BASE + 'manifest.json').then((r) => r.json()),
       fetch(BASE + 'songs.json').then((r) => r.json()),
     ]);
-    FILES = new Set(files); SONGS = songs;
+    FILES = new Set(files); FILES_LC = null; SONGS = songs;
+    for (const so of SONGS) {
+      // Names that are just the folder name ("rent-due") get spaces and capitals ("Rent Due").
+      if (so.name && so.name.toLowerCase() === so.id.toLowerCase() && /-/.test(so.name)) so.name = so.name.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+      Object.assign(so, SONG_NAMES[so.id] || {});
+    }
   } catch (e) {
     $('loadText').textContent = 'Could not load the game files. Check your connection and reload.'; return;
   }
@@ -426,7 +442,7 @@ function visibleSongs() {
   const q = $('search').value.trim().toLowerCase();
   return SONGS.filter((s) => !q || s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q));
 }
-const coverFor = (s) => findImage('images/menus/covers/' + s.id.toLowerCase()) || findImage('images/menus/covers/' + s.name.toLowerCase().replace(/ /g, '-')) || findImage('images/menus/covers/default');
+const coverFor = (s) => (s.cover && findImage('images/menus/covers/' + s.cover)) || findImage('images/menus/covers/' + s.id.toLowerCase()) || findImage('images/menus/covers/' + s.name.toLowerCase().replace(/ /g, '-')) || findImage('images/menus/covers/default');
 function renderSongs() {
   const list = visibleSongs();
   menuSel = Math.max(0, Math.min(menuSel, list.length - 1));
@@ -487,14 +503,16 @@ async function startSong(song, diff) {
     song, diff, chart, meta, events, evIndex: 0,
     conductor: new Conductor(meta.bpm || chart.bpm || 100),
     speed: chart.scrollSpeed || 2, strumLines: [], chars: {}, charCache: {},
-    camGame: { x: 0, y: 0, zoom: 1, targetZoom: 1, defaultZoom: 1, follow: { x: 0, y: 0 }, lerp: 0.04, alpha: 1, angle: 0 },
-    camHUD: { zoom: 1, defaultZoom: 1, alpha: 1, angle: 0 },
+    camGame: new FlxCamera(), camHUD: new FlxCamera(), camZooming: true, curStep: -1, curBeat: -1,
     bopEvery: 4, bopStrength: 1, health: 1, score: 0, misses: 0, combo: 0, hits: 0, accSum: 0,
     popups: [], flashes: [], bars: { size: 0 }, cover: { alpha: 0, color: '#000' },
     lyric: { lines: [], color: '#ffffff', border: '#000000', size: 34, x: 0, y: 50, history: true, font: 'KrabbyPatty' },
     state: 'loading', songPos: -5000, lastBeat: -99, lastStep: -99, keys: [false, false, false, false],
   };
   for (const e of events) if (e.name === 'BPM Change') g.conductor.addChange(e.time, +e.params[0]);
+  g.camGame.followPt = { x: 0, y: 0 }; g.camHUD.followPt = { x: W / 2, y: H / 2 };
+  Object.defineProperty(g.camGame, 'lerp', { get() { return this.followLerp; }, set(v) { this.followLerp = v; } });
+  g.cameras = [g.camGame, g.camHUD];
 
   // Stage, characters (including ones swapped in later), note skin, HUD bits, audio.
   const stageP = track(loadStage(chart.stage));
@@ -546,17 +564,47 @@ async function startSong(song, diff) {
 
   buildStrums(g);
   g.camGame.defaultZoom = g.camGame.zoom = stage.zoom;
+
+  // Everything drawn, in order: stage sprites and characters (camGame), then the HUD (camHUD).
+  g.members = [];
+  for (const it of stage.items) {
+    if (it.kind === 'chars') { for (const sl of g.strumLines) if (sl.posKey === it.key) for (const ch of sl.chars) g.members.push(ch); }
+    else if (it.obj) g.members.push(it.obj);
+  }
+  g.hudLayer = { cameras: [g.camHUD], visible: true, exists: true, isHud: true, update() {}, draw: () => drawHudLayer(g) };
+  g.members.push(g.hudLayer);
+
+  // The mod's scripts.
+  buildScriptApis(g);
+  g.camGame.target = g.camFollowApi;
+  G = g; // scripts read the game state while they load
+  resetFlx();
+  try { await loadSongScripts(g, track); } catch (e) { reportScriptError(e); }
+  if (G !== g) return;
+  callScripts('create');
+  try { applySkinHooks(g); } catch (e) { reportScriptError(e); }
   const firstCam = events.find((e) => e.name === 'Camera Movement');
   focusStrumLine(g, firstCam ? +firstCam.params[0] : 0);
-  if (stage.camStart) g.camGame.follow = { ...stage.camStart };
-  g.camGame.x = g.camGame.follow.x - W / 2; g.camGame.y = g.camGame.follow.y - H / 2;
+  if (stage.camStart) g.camGame.followPt = { ...stage.camStart };
+  g.camGame.scroll.set(g.camGame.followPt.x - W / 2, g.camGame.followPt.y - H / 2);
+  callScripts('postCreate');
 
-  G = g;
   $('loading').classList.add('hidden');
   $('touch').classList.toggle('hidden', !('ontouchstart' in window));
   beginCountdown();
 }
 
+// A note, with the field names scripts use (strumTime, noteData, noteType...).
+function makeNote(n, keys, g, sl) {
+  const note = { time: n.time, lane: n.id % keys, len: n.sLen || 0, type: (g.chart.noteTypes || [])[n.type - 1] || '', hit: false, missed: false, holdDone: 0, holding: false, alpha: 1, visible: true };
+  Object.defineProperties(note, {
+    strumTime: { get() { return this.time; } }, noteData: { get() { return this.lane; } }, noteType: { get() { return this.type; } }, sustainLength: { get() { return this.len; } },
+    isSustainNote: { value: false }, mustPress: { get() { return !sl.cpu; } }, wasGoodHit: { get() { return this.hit; } }, tooLate: { get() { return this.missed; } },
+    strumLine: { get() { return sl; } }, strumID: { get() { return this.lane; } }, canBeHit: { get() { return Math.abs(this.time - g.songPos) < HIT_WINDOW; } },
+  });
+  note.scale = new FlxPoint(1, 1); note.offset = new FlxPoint(); note.angle = 0; note.x = 0; note.y = 0; note.cameras = null; note.color = 0xFFFFFFFF;
+  return note;
+}
 function buildStrums(g) {
   const playerIdx = g.strumLines.findIndex((s) => s.isPlayer && s.data.visible !== false);
   g.playerLine = playerIdx >= 0 ? playerIdx : g.strumLines.findIndex((s) => s.isPlayer);
@@ -568,7 +616,7 @@ function buildStrums(g) {
     sl.cpu = li !== g.playerLine || opts.bot;
     sl.strums = [];
     for (let i = 0; i < keys; i++) {
-      const s = new Sprite(g.skin);
+      const s = new Sprite(g.skin); s.ID = i; s.strumLine = sl;
       const dir = STRUM_NAMES[i % 4];
       s.addAnim('static', 'arrow' + DIRS[i % 4]); s.addAnim('pressed', dir + ' press'); s.addAnim('confirm', dir + ' confirm');
       s.sx = s.sy = 0.7 * scale; s.updateHitbox();
@@ -578,8 +626,7 @@ function buildStrums(g) {
       s.resetAt = 0;
       sl.strums.push(s);
     }
-    sl.notes = (d.notes || []).map((n) => ({ time: n.time, lane: n.id % keys, len: n.sLen || 0, type: (g.chart.noteTypes || [])[n.type - 1] || '', hit: false, missed: false, holdDone: 0, holding: false }))
-      .sort((a, b) => a.time - b.time);
+    sl.notes = (d.notes || []).map((n) => makeNote(n, keys, g, sl)).sort((a, b) => a.time - b.time);
     sl.nextNote = 0;
   });
 }
@@ -607,7 +654,10 @@ function startAudio(fromMs) {
 }
 function stopAudio() { for (const s of srcNodes) { try { s.onended = null; s.stop(); } catch (e) { /* already stopped */ } } srcNodes = []; }
 function songTime() { return (AC.currentTime - G.audioStart) * 1000 - (opts.offset || 0); }
-function stopSong() { stopAudio(); tweens = []; G = null; hideVideo(); $('touch').classList.add('hidden'); }
+function stopSong() {
+  if (G && G.scripts) { callScripts('destroy'); }
+  stopAudio(); tweens = []; resetFlx(); G = null; hideVideo(); $('touch').classList.add('hidden');
+}
 
 function pauseGame() {
   if (!G || G.state !== 'playing') return;
@@ -623,7 +673,9 @@ function resumeGame() {
 }
 function restartSong() { const g = G; if (g) startSong(g.song, g.diff); }
 function endSong(won) {
-  const g = G; if (!g) return;
+  const g = G; if (!g || g.state === 'over') return;
+  if (!won) { const e = scriptEvent('onGameOver', {}); if (e.cancelled) { g.health = 0.01; return; } }
+  else { callScripts('onSongEnd'); if (!saveData.clearedSongs.includes(g.song.id)) { saveData.clearedSongs.push(g.song.id); FlxG.save.flush(); } }
   g.state = 'over'; stopAudio(); hideVideo();
   $('overTitle').textContent = won ? 'Song cleared!' : 'Game over';
   const acc = g.hits ? (g.accSum / (g.hits + g.misses) * 100).toFixed(2) : '0.00';
@@ -692,9 +744,12 @@ function release(lane) {
 function hitNote(g, sl, n, t) {
   n.hit = true;
   const strum = sl.strums[n.lane];
+  const ev = scriptEvent(sl.cpu && !sl.isPlayer ? 'onDadHit' : 'onPlayerHit', { note: n, character: sl.chars[0], characters: sl.chars, direction: n.lane, noteType: n.type, strumLineID: sl.ID, strumLine: sl, player: !sl.cpu, showSplash: false, animSuffix: '', healthGain: 0.023, score: 350, countAsCombo: true, misses: false, rating: 'sick', ratingPrefix: '', ratingSuffix: '', forceAnim: true, unmuteVocals: true, deleteNote: true });
+  callScripts('onNoteHit', ev);
+  if (ev.cancelled) return;
   strum.play('confirm'); strum.resetAt = sl.cpu ? t + 150 + n.len : Infinity;
   if (n.len > 0) n.holding = true;
-  const noAnim = /no ?anim/i.test(n.type);
+  const noAnim = /no ?anim/i.test(n.type) || ev.animCancelled;
   if (!noAnim) {
     const alt = /alt/i.test(n.type) ? '-alt' : '';
     let targets = sl.chars;
@@ -716,6 +771,8 @@ function hitNote(g, sl, n, t) {
 function missNote(g, sl, n, fromHold) {
   if (!fromHold) n.missed = true;
   if (sl.cpu) return;
+  const ev = scriptEvent('onPlayerMiss', { note: n, character: sl.chars[0], characters: sl.chars, direction: n.lane, noteType: n.type, strumLineID: sl.ID, strumLine: sl, healthGain: -0.0475, playMissSound: true, muteVocals: true, animCancelled: false });
+  if (ev.cancelled) return;
   g.misses++; g.combo = 0; g.score -= 10;
   g.health -= fromHold ? 0.03 : 0.0475;
   if (g.voiceGain) g.voiceGain.gain.value = 0;
@@ -726,9 +783,12 @@ function missNote(g, sl, n, fromHold) {
 // ---------------------------------------------------------------- events
 function strumChars(g, i) { const sl = g.strumLines[+i]; return sl ? sl.chars : []; }
 function focusStrumLine(g, i) {
-  const chars = strumChars(g, i); if (!chars.length) return;
+  const chars = strumChars(g, i).filter((c) => c.camPos); if (!chars.length) return;
   let x = 0, y = 0; for (const c of chars) { const p = c.camPos(); x += p.x; y += p.y; }
-  g.camGame.follow = { x: x / chars.length, y: y / chars.length };
+  const pos = new FlxPoint(x / chars.length, y / chars.length);
+  const e = g.scripts ? scriptEvent('onCameraMove', { position: pos, strumLine: g.strumLines[+i], strumLineID: +i }) : null;
+  if (e && e.cancelled) return;
+  g.camGame.followPt = { x: pos.x, y: pos.y };
   g.camLock = null;
 }
 const camOf = (g, name) => (name === 'camHUD' ? g.camHUD : g.camGame);
@@ -736,12 +796,17 @@ function steps(g, n) { return (+n || 0) * g.conductor.crochet(g.songPos) / 4; }
 
 function runEvent(g, e) {
   const p = e.params || [];
+  if (g.scripts && g.scripts.length) {
+    const se = scriptEvent('onEvent', { event: e, name: e.name, params: p, time: e.time });
+    if (se.cancelled) return;
+  }
   switch (e.name) {
+    case 'HScript Call': callScripts(String(p[0]), ...String(p[1] == null ? '' : p[1]).split(',').filter((x) => x !== '')); break;
     case 'Camera Movement': if (!g.camLock) focusStrumLine(g, p[0]); break;
     case 'Camera Position':
       if (p[6] === true || p[6] === 'true') { g.camLock = null; break; }
-      g.camGame.follow = { x: +p[0], y: +p[1] }; g.camLock = true;
-      if (p[2] === false || p[2] === 'false') { g.camGame.x = +p[0] - W / 2; g.camGame.y = +p[1] - H / 2; }
+      g.camGame.followPt = { x: +p[0], y: +p[1] }; g.camLock = true;
+      if (p[2] === false || p[2] === 'false') g.camGame.scroll.set(+p[0] - W / 2, +p[1] - H / 2);
       break;
     case 'Set Default Cam Zoom': camOf(g, p[1]).defaultZoom = +p[0]; break;
     case 'Add Camera Zoom': camOf(g, p[1]).zoom += +p[0]; break;
@@ -759,7 +824,12 @@ function runEvent(g, e) {
     case 'Play Animation': for (const ch of strumChars(g, p[0])) if (ch.play(p[1], p[2] !== false)) { ch.singTimer = ch.holdTime; ch.lockAnim = p[3] === 'LOCK' ? 1 : 0; } break;
     case 'Change Character': {
       const sl = g.strumLines[+p[0]]; const ch = g.charCache[p[0] + '|' + p[1]];
-      if (sl && ch) { ch.dance(); sl.chars = [ch]; }
+      if (sl && ch && !sl.chars.includes(ch)) {
+        const old = sl.chars[0]; const idx = old ? g.members.indexOf(old) : -1;
+        g.members = g.members.filter((m) => !sl.chars.includes(m));
+        if (idx >= 0) g.members.splice(Math.min(idx, g.members.length), 0, ch); else g.members.splice(Math.max(0, g.members.indexOf(g.hudLayer)), 0, ch);
+        ch.dance(); sl.chars = [ch];
+      }
       break;
     }
     case 'BPM Change': break; // handled up front by the conductor
@@ -846,7 +916,7 @@ function frame(now) {
   const dt = Math.min(100, now - lastFrame); lastFrame = now;
   fpsCount++; if (now - fpsAt > 1000) { if (G && location.hash.includes('fps')) $('fps').textContent = fpsCount + ' FPS'; fpsCount = 0; fpsAt = now; }
   requestAnimationFrame(frame);
-  if (!G) return;
+  if (!G || G.state === 'loading') return;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   const g = G;
@@ -857,16 +927,20 @@ function frame(now) {
     const step = 4 - Math.ceil(left / cr);
     if (step !== g.countStep && step >= 0 && step <= 3) {
       g.countStep = step;
-      playSound('sounds/' + ['intro3', 'intro2', 'intro1', 'introGo'][step], 0.6);
-      if (step > 0 && g.countImgs[step - 1]) g.countPop = { img: g.countImgs[step - 1], t: 0 };
+      const ce = scriptEvent('onCountdown', { swagCounter: step, scale: 1, volume: 0.6, antialiasing: true });
+      if (!ce.cancelled) {
+        playSound('sounds/' + ['intro3', 'intro2', 'intro1', 'introGo'][step], ce.volume);
+        if (step > 0 && g.countImgs[step - 1] && ce.scale > 0.15) g.countPop = { img: g.countImgs[step - 1], t: 0 };
+      }
+      callScripts('onPostCountdown', ce);
       beatHit(g, step - 4);
     }
-    if (left <= 0) { startAudio(0); g.state = 'playing'; }
+    if (left <= 0) { startAudio(0); g.state = 'playing'; callScripts('onSongStart'); }
   }
   if (g.state === 'playing') g.songPos = songTime();
   try {
     if (g.state === 'playing' || g.state === 'countdown') update(g, dt);
-    render(g, dt);
+    g.lastDt = dt; render(g, dt);
   } catch (e) { showError(e); }
 }
 // If something breaks, say so on screen instead of leaving it black.
@@ -893,18 +967,32 @@ function beatHit(g, beat) {
     const s = it.obj; if (!s || !s.idleAnim) continue;
     if ((s.type === 'beat' || s.type === 'onbeat') && beat % (s.beatInterval || 1) === 0) s.play(s.idleAnim, true);
   }
-  if (g.state === 'playing' && g.bopEvery > 0 && beat % g.bopEvery === 0 && g.camGame.zoom < 1.35 * g.camGame.defaultZoom) {
+  if (g.state === 'playing' && g.camZooming && g.bopEvery > 0 && beat % g.bopEvery === 0 && g.camGame.zoom < 1.35 * g.camGame.defaultZoom) {
     g.camGame.zoom += 0.015 * g.bopStrength; g.camHUD.zoom += 0.03 * g.bopStrength;
   }
 }
 
 function update(g, dt) {
   updateTweens(dt);
+  updateFlx(dt / 1000);
   const t = g.songPos;
-  // Beats and events.
-  const beat = Math.floor(g.conductor.beat(t));
-  if (beat !== g.lastBeat && g.state === 'playing') { g.lastBeat = beat; beatHit(g, beat); }
+  // Steps, beats and measures, for the engine and the mod's scripts.
+  const stepNow = Math.floor(g.conductor.beat(t) * 4);
+  if (g.lastStep === -99) g.lastStep = stepNow - 1;
+  if (stepNow > g.lastStep) {
+    for (let s = Math.max(g.lastStep + 1, stepNow - 16); s <= stepNow; s++) {
+      g.curStep = s; callScripts('stepHit', s);
+      if (s % 4 === 0) {
+        const b = s / 4; g.curBeat = b;
+        if (g.state === 'playing' && b !== g.lastBeat) { g.lastBeat = b; beatHit(g, b); }
+        callScripts('beatHit', b);
+        if (b % 4 === 0) callScripts('measureHit', b / 4);
+      }
+    }
+    g.lastStep = stepNow;
+  }
   while (g.evIndex < g.events.length && g.events[g.evIndex].time <= t) runEvent(g, g.events[g.evIndex++]);
+  callScripts('update', dt / 1000);
 
   // Notes.
   const crochet = g.conductor.crochet(t);
@@ -937,7 +1025,9 @@ function update(g, dt) {
     }
   }
   // Characters go back to idle after singing.
+  const charSet = new Set();
   for (const sl of g.strumLines) for (const ch of sl.chars) {
+    charSet.add(ch);
     if (ch.singTimer > 0) {
       const held = !sl.cpu && g.keys.some(Boolean);
       if (!held) ch.singTimer -= dt / (crochet / 4);
@@ -946,52 +1036,88 @@ function update(g, dt) {
     if (ch.lockAnim > 0 && ch.finished) ch.lockAnim = 0;
     ch.update(dt);
   }
-  for (const k in g.charCache) if (!g.strumLines.some((s) => s.chars.includes(g.charCache[k]))) { /* idle swap-ins */ }
-  for (const it of g.stage.items) if (it.obj) it.obj.update(dt);
+  // Everything else on stage, including things the scripts added.
+  for (const m of g.members) if (m && !charSet.has(m) && m !== g.hudLayer && m.exists !== false && m.active !== false && m.update) {
+    try { m.update(dt); } catch (e) { reportScriptError(e); }
+  }
   if (g.health <= 0) { if (opts.nofail) g.health = 0.001; else endSong(false); }
 
-  // Camera.
-  const cam = g.camGame, f = Math.min(1, 1 - Math.pow(1 - cam.lerp, dt / 16.67));
-  cam.x += (cam.follow.x - W / 2 - cam.x) * f;
-  cam.y += (cam.follow.y - H / 2 - cam.y) * f;
-  const zf = Math.min(1, dt / 16.67 * 0.05);
-  cam.zoom += (cam.defaultZoom - cam.zoom) * zf;
-  g.camHUD.zoom += (g.camHUD.defaultZoom - g.camHUD.zoom) * zf;
+  // Cameras.
+  const cam = g.camGame;
+  if (cam.target) {
+    const lerp = Math.max(0, Math.min(1, +cam.followLerp || 0.04));
+    const f = Math.min(1, 1 - Math.pow(1 - lerp, dt / 16.67));
+    const tx = (cam.target === g.camFollowApi ? cam.followPt.x : +cam.target.x || 0) - W / 2;
+    const ty = (cam.target === g.camFollowApi ? cam.followPt.y : +cam.target.y || 0) - H / 2;
+    cam.scroll.x += (tx - cam.scroll.x) * f;
+    cam.scroll.y += (ty - cam.scroll.y) * f;
+  }
+  for (const c of g.cameras) {
+    if (c !== cam && c.target && c.target.x != null) { c.scroll.x = c.target.x - W / 2; c.scroll.y = c.target.y - H / 2; }
+    c.updateFx(dt);
+  }
+  if (g.camZooming) {
+    const zf = Math.min(1, dt / 16.67 * 0.05);
+    cam.zoom += (cam.defaultZoom - cam.zoom) * zf;
+    g.camHUD.zoom += (g.camHUD.defaultZoom - g.camHUD.zoom) * zf;
+  }
+  callScripts('postUpdate', dt / 1000);
 }
 
+// Draw each camera in order, like Flixel: a member draws on the cameras it lists (camGame when it lists none).
 function render(g, dt) {
-  const cam = g.camGame;
-  // Game camera.
-  ctx.save();
-  ctx.translate(W / 2, H / 2); ctx.scale(cam.zoom, cam.zoom); ctx.translate(-W / 2, -H / 2);
-  const hw = W / 2 / cam.zoom, hh = H / 2 / cam.zoom;
-  cam.view = { l: W / 2 - hw, r: W / 2 + hw, t: H / 2 - hh, b: H / 2 + hh };
-  for (const it of g.stage.items) {
-    if (it.kind === 'chars') {
-      for (const sl of g.strumLines) if (sl.posKey === it.key) for (const ch of sl.chars) ch.draw(ctx, cam);
-    } else if (it.obj) it.obj.draw(ctx, cam);
+  for (const cam of g.cameras) {
+    if (!cam || cam.visible === false || cam.exists === false) continue;
+    if (cam === g.camHUD) drawVideo(g); // the mod puts its video camera just under the HUD
+    if (cam.alpha <= 0) { cam.drawFx && cam.drawFx(ctx, dt); continue; }
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, cam.alpha));
+    const vx = cam.x || 0, vy = cam.y || 0, cw = cam.width || W, ch = cam.height || H;
+    const clip = vx !== 0 || vy !== 0 || cw !== W || ch !== H;
+    if (clip) { ctx.beginPath(); ctx.rect(vx, vy, cw, ch); ctx.clip(); }
+    const bg = (cam.bgColor >>> 0);
+    if (bg >>> 24) { ctx.fillStyle = colorCss(bg); ctx.fillRect(vx, vy, cw, ch); }
+    const [shx, shy] = cam.shakeOffset();
+    const z = cam.zoom || 1;
+    ctx.translate(vx + cw / 2 + shx, vy + ch / 2 + shy);
+    if (cam.angle) ctx.rotate(cam.angle * Math.PI / 180);
+    ctx.scale(z, z);
+    ctx.translate(-cw / 2, -ch / 2);
+    const hw = cw / 2 / Math.abs(z), hh = ch / 2 / Math.abs(z);
+    cam.view = cam.angle ? null : { l: cw / 2 - hw, r: cw / 2 + hw, t: ch / 2 - hh, b: ch / 2 + hh };
+    for (const m of g.members) {
+      if (!m || m.exists === false || m.visible === false) continue;
+      const cams = m.cameras;
+      if (cams ? !cams.includes(cam) : cam !== g.camGame) continue;
+      try { m.draw(ctx, cam); } catch (e) { reportScriptError(e); }
+    }
+    ctx.restore();
+    if (cam === g.camGame) {
+      drawFlashes(g, dt, false);
+      if (g.cover.alpha > 0) { ctx.save(); ctx.globalAlpha = g.cover.alpha; ctx.fillStyle = g.cover.color; ctx.fillRect(0, 0, W, H); ctx.restore(); }
+      if (g.bars.size > 0) { const h = g.bars.size * H / 2; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, h); ctx.fillRect(0, H - h, W, h); }
+    }
+    cam.drawFx(ctx, dt);
+    if (cam === g.camHUD) {
+      drawLyrics(g, dt);
+      drawFlashes(g, dt, true);
+      if (g.countPop) {
+        const c = g.countPop; c.t += dt; const a = 1 - c.t / 500;
+        if (a <= 0) g.countPop = null;
+        else { ctx.save(); ctx.globalAlpha = a; ctx.drawImage(c.img, (W - c.img.width) / 2, (H - c.img.height) / 2); ctx.restore(); }
+      }
+    }
   }
-  ctx.restore();
-  drawFlashes(g, dt, false);
-  if (g.cover.alpha > 0) { ctx.save(); ctx.globalAlpha = g.cover.alpha; ctx.fillStyle = g.cover.color; ctx.fillRect(0, 0, W, H); ctx.restore(); }
-  if (g.bars.size > 0) { const h = g.bars.size * H / 2; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, h); ctx.fillRect(0, H - h, W, h); }
+  if (!g.cameras.includes(g.camHUD)) drawVideo(g);
+}
 
-  drawVideo(g); // the mod puts its video camera just under the HUD
-  // HUD camera.
-  ctx.save();
-  ctx.globalAlpha = Math.max(0, Math.min(1, g.camHUD.alpha));
-  ctx.translate(W / 2, H / 2); ctx.scale(g.camHUD.zoom, g.camHUD.zoom); ctx.translate(-W / 2, -H / 2);
+// The engine's own HUD: strums and notes, health bar, rating popups. Drawn inside the camHUD pass.
+function drawHudLayer(g) {
+  if (g.hudHidden) return;
   for (const sl of g.strumLines) if (sl.visible) drawStrumLine(g, sl);
+  if (g.ps && g.ps.hudVisible === false) return;
   drawHealth(g);
-  drawPopups(g, dt);
-  ctx.restore();
-  drawLyrics(g, dt);
-  drawFlashes(g, dt, true);
-  if (g.countPop) {
-    const c = g.countPop; c.t += dt; const a = 1 - c.t / 500;
-    if (a <= 0) g.countPop = null;
-    else { ctx.save(); ctx.globalAlpha = a; ctx.drawImage(c.img, (W - c.img.width) / 2, (H - c.img.height) / 2); ctx.restore(); }
-  }
+  drawPopups(g, g.lastDt || 16);
 }
 
 function drawFlashes(g, dt, hud) {
@@ -1009,38 +1135,41 @@ function drawStrumLine(g, sl) {
   for (const s of sl.strums) s.draw(ctx, null);
   const skin = g.skin; if (!skin) return;
   if (!sl.noteSprites) {
-    sl.noteSprites = NOTE_COLORS.map((c) => {
+    const scale = 0.7 * (sl.data.strumScale || 1);
+    sl.noteSprites = sl.strums.map((st, i) => {
+      if (sl.skins && sl.skins[i]) { const k = sl.skins[i]; return { atlas: k.atlas, n: k.n, hold: k.hold, end: k.end, holdAtlas: k.holdAtlas || k.atlas, scale: k.scale, holdScale: k.holdScale || k.scale, smooth: !!k.smooth }; }
+      const c = NOTE_COLORS[i % 4];
       const n = new Sprite(skin); n.addAnim('n', c); n.addAnim('hold', c + ' hold piece'); n.addAnim('end', c === 'purple' ? 'pruple end hold' : c + ' hold end');
       if (!n.has('end')) n.addAnim('end', c + ' hold end');
-      return n;
+      const f = (a) => n.anims[a] && n.anims[a].frames[0];
+      return { atlas: skin, n: f('n'), hold: f('hold'), end: f('end'), holdAtlas: skin, scale, holdScale: scale, smooth: true };
     });
   }
-  const scale = 0.7 * (sl.data.strumScale || 1);
   const dirSign = opts.down ? -1 : 1;
   const end = t + (H + 200) / pxPerMs;
   for (let i = sl.nextNote; i < sl.notes.length; i++) {
     const n = sl.notes[i];
     if (n.time > end) break;
-    if (n.type === 'InvisNote') continue;
-    const strum = sl.strums[n.lane]; const ns = sl.noteSprites[n.lane % 4];
+    if (n.type === 'InvisNote' || n.visible === false || n.alpha <= 0) continue;
+    const strum = sl.strums[n.lane]; const ns = sl.noteSprites[n.lane] || sl.noteSprites[n.lane % 4];
     const sx = strum.x + strum.width / 2, sy = strum.y + strum.height / 2;
     // Sustain trail.
     if (n.len > 0 && !(n.missed && !n.holding && !sl.cpu && n.droppedHold)) {
       const startT = Math.max(n.time, n.hit ? t : n.time), endT = n.time + n.len;
       if (endT > startT) {
         const y1 = sy + (startT - t) * pxPerMs * dirSign, y2 = sy + (endT - t) * pxPerMs * dirSign;
-        const hp = ns.anims.hold && ns.anims.hold.frames[0], he = ns.anims.end && ns.anims.end.frames[0];
+        const hp = ns.hold, he = ns.end, hs = ns.holdScale, ha = ns.holdAtlas;
         if (hp) {
-          const w = hp.w * scale, endH = he ? he.h * scale : 0;
+          const w = hp.w * hs, endH = he ? he.h * hs : 0;
           const top = Math.min(y1, y2), len = Math.abs(y2 - y1);
-          ctx.save(); ctx.globalAlpha = n.missed ? 0.3 : 0.6;
+          ctx.save(); ctx.globalAlpha *= (n.missed ? 0.3 : 0.6) * n.alpha; ctx.imageSmoothingEnabled = ns.smooth;
           const bodyLen = Math.max(0, len - endH);
           const bodyTop = opts.down ? top + endH : top;
-          if (bodyLen > 0) ctx.drawImage(skin.img, hp.x * skin.kk, hp.y * skin.kk, hp.w * skin.kk, hp.h * skin.kk, sx - w / 2, bodyTop, w, bodyLen);
+          if (bodyLen > 0) ctx.drawImage(ha.img, hp.x * ha.kk, hp.y * ha.kk, hp.w * ha.kk, hp.h * ha.kk, sx - w / 2, bodyTop, w, bodyLen);
           if (he) {
             ctx.translate(sx, opts.down ? top + endH / 2 : top + bodyLen + endH / 2);
             if (opts.down) ctx.scale(1, -1);
-            ctx.drawImage(skin.img, he.x * skin.kk, he.y * skin.kk, he.w * skin.kk, he.h * skin.kk, -w / 2, -endH / 2, w, Math.min(endH, len));
+            ctx.drawImage(ha.img, he.x * ha.kk, he.y * ha.kk, he.w * ha.kk, he.h * ha.kk, -w / 2, -endH / 2, w, Math.min(endH, len));
           }
           ctx.restore();
         }
@@ -1049,10 +1178,11 @@ function drawStrumLine(g, sl) {
     if (n.hit) continue;
     const y = sy + (n.time - t) * pxPerMs * dirSign;
     if (y < -200 || y > H + 200) continue;
-    const f = ns.anims.n && ns.anims.n.frames[0]; if (!f) continue;
-    ctx.save(); if (n.missed) ctx.globalAlpha = 0.3;
+    const f = ns.n; if (!f) continue;
+    const scale = ns.scale, na = ns.atlas;
+    ctx.save(); ctx.globalAlpha *= n.alpha; ctx.imageSmoothingEnabled = ns.smooth; if (n.missed) ctx.globalAlpha *= 0.3;
     if (/Ghost/i.test(n.type)) ctx.globalAlpha *= 0.4;
-    ctx.drawImage(skin.img, f.x * skin.kk, f.y * skin.kk, f.w * skin.kk, f.h * skin.kk, sx - f.fw * scale / 2 - f.fx * scale, y - f.fh * scale / 2 - f.fy * scale, f.w * scale, f.h * scale);
+    ctx.drawImage(na.img, f.x * na.kk, f.y * na.kk, f.w * na.kk, f.h * na.kk, sx - f.fw * scale / 2 - f.fx * scale, y - f.fh * scale / 2 - f.fy * scale, f.w * scale, f.h * scale);
     ctx.restore();
   }
 }
@@ -1062,9 +1192,15 @@ function drawHealth(g) {
   const pl = g.strumLines[g.playerLine], op = g.strumLines.find((s) => !s.isPlayer && s.chars.length);
   const pc = pl && pl.chars[0], oc = op && op.chars[0];
   const frac = Math.max(0, Math.min(1, g.health / 2));
-  ctx.fillStyle = '#000'; ctx.fillRect(x - 4, y - 4, bw + 8, bh + 8);
-  ctx.fillStyle = oc ? oc.color : '#f00'; ctx.fillRect(x, y, bw, bh);
-  ctx.fillStyle = pc ? pc.color : '#6f3'; ctx.fillRect(x + bw * (1 - frac), y, bw * frac, bh);
+  const part = (n) => { const o = g.hudParts && g.hudParts[n]; return !o ? 1 : (o.visible === false ? 0 : Math.max(0, Math.min(1, +o.alpha))); };
+  const base = ctx.globalAlpha;
+  ctx.globalAlpha = base * part('healthBarBG');
+  if (ctx.globalAlpha > 0) { ctx.fillStyle = '#000'; ctx.fillRect(x - 4, y - 4, bw + 8, bh + 8); }
+  ctx.globalAlpha = base * part('healthBar');
+  if (ctx.globalAlpha > 0) {
+    ctx.fillStyle = oc ? oc.iconColor : '#f00'; ctx.fillRect(x, y, bw, bh);
+    ctx.fillStyle = pc ? pc.iconColor : '#6f3'; ctx.fillRect(x + bw * (1 - frac), y, bw * frac, bh);
+  }
   const cx = x + bw * (1 - frac);
   const icon = (ch, right, losing) => {
     const im = ch && g.icons[ch.icon]; if (!im) return;
@@ -1074,11 +1210,15 @@ function drawHealth(g) {
     if (right) ctx.scale(-1, 1);
     ctx.drawImage(im, sx, 0, fw, im.height, -75, -75, 150, 150 * im.height / fw); ctx.restore();
   };
-  icon(oc, false, frac > 0.8); icon(pc, true, frac < 0.2);
+  ctx.globalAlpha = base * part('iconP2'); if (ctx.globalAlpha > 0) icon(oc, false, frac > 0.8);
+  ctx.globalAlpha = base * part('iconP1'); if (ctx.globalAlpha > 0) icon(pc, true, frac < 0.2);
+  ctx.globalAlpha = base * Math.max(part('scoreTxt'), part('missesTxt'), part('accuracyTxt'));
+  if (ctx.globalAlpha <= 0) { ctx.globalAlpha = base; return; }
   const acc = g.hits + g.misses ? (g.accSum / (g.hits + g.misses) * 100).toFixed(2) + '%' : '?';
   ctx.font = `700 19px ${UI_FONT}`; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.fillStyle = '#fff';
   const txt = `Score: ${g.score} | Misses: ${g.misses} | Accuracy: ${acc}${opts.bot ? ' | BOTPLAY' : ''}`;
   ctx.strokeText(txt, W / 2, y + 50); ctx.fillText(txt, W / 2, y + 50);
+  ctx.globalAlpha = base;
 }
 
 function drawPopups(g, dt) {
