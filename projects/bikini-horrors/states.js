@@ -105,7 +105,28 @@ const WebOptions = {
   get: (k) => opts[k],
   set: (k, v) => { opts[k] = v; saveOpts(); if (k === 'hq') cache.clear(); if (k === 'vol') applyVolume(); },
   openSongList: () => { MENU.pending = { __state: 'SongList' }; },
+  // Keybinds: the options screen asks for a lane's key, and the next key pressed becomes it.
+  keyLabel(i) {
+    const k = (Array.isArray(opts.keys) && opts.keys[i]) || DEFAULT_KEYS[i][1];
+    return k.replace(/^(Key|Digit)/, '').replace(/([a-z])([A-Z0-9])/g, '$1 $2').toUpperCase();
+  },
+  waitKey(i) { WebOptions.waitingLane = i; WebOptions.cancelled = false; },
+  waiting: () => WebOptions.waitingLane != null,
+  resetKeys() { delete opts.keys; saveOpts(); applyKeyBinds(); },
+  waitingLane: null, cancelled: false,
 };
+window.addEventListener('keydown', (e) => {
+  const lane = WebOptions.waitingLane; if (lane == null) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (e.repeat) return;
+  WebOptions.waitingLane = null;
+  if (e.code === 'Escape') { WebOptions.cancelled = true; return; }
+  if (e.code === 'Enter' || /^Arrow/.test(e.code) || !e.code) return; // arrows always work as well; Enter keeps the key
+  const keys = Array.isArray(opts.keys) ? opts.keys.slice(0, 4) : [];
+  while (keys.length < 4) keys.push(null);
+  for (let j = 0; j < 4; j++) if (keys[j] === e.code) keys[j] = null; // a key belongs to one lane
+  keys[lane] = e.code; opts.keys = keys; saveOpts(); applyKeyBinds();
+}, true);
 const MENU_CLASSES = {
   WebOptions,
   ModState: { __new: (name, data) => ({ __modState: String(name), data }) },

@@ -10,6 +10,8 @@ var items:Array<Dynamic> = [
     {label: "High quality images", key: "hq", type: "bool", desc: "Sharper sprites. Turn off if the game runs slow."},
     {label: "Volume", key: "vol", type: "percent", desc: "Volume of music, voices, sounds and videos."},
     {label: "Note offset", key: "offset", type: "ms", desc: "Move the notes earlier or later if they feel off. Left/right to change."},
+    {label: "Note keys", key: "keys", type: "keys", desc: "Enter, then press your keys for left, down, up and right. Arrow keys always work too."},
+    {label: "Reset keys", key: "", type: "resetkeys", desc: "Go back to the default keys: D F J K, A S W L and the arrows."},
     {label: "Song list (all songs)", key: "", type: "action", desc: "Every song in one list, with no unlocks needed."},
 ];
 var texts:Array<FlxText> = [];
@@ -18,6 +20,8 @@ var desc:FlxText;
 var holdTime:Float = 0;
 var leaving:Bool = false;
 var selectedColor = FlxColor.fromRGB(200, 0, 200);
+var bindLane:Int = -1;
+var laneNames:Array<String> = ["LEFT", "DOWN", "UP", "RIGHT"];
 
 function create() {
     var bg = new FlxSprite();
@@ -37,8 +41,8 @@ function create() {
     add(title);
 
     for (i in 0...items.length) {
-        var t = new FlxText(140, 160 + i * 62, FlxG.width - 280, "", 36);
-        t.setFormat(Paths.font("KrabbyPatty.otf"), 36, 0xFFFFFFFF, FlxTextAlign.LEFT, FlxTextBorderStyle.OUTLINE, 0xFF170E41);
+        var t = new FlxText(140, 150 + i * 52, FlxG.width - 280, "", 34);
+        t.setFormat(Paths.font("KrabbyPatty.otf"), 34, 0xFFFFFFFF, FlxTextAlign.LEFT, FlxTextBorderStyle.OUTLINE, 0xFF170E41);
         t.borderSize = 2;
         add(t);
         texts.push(t);
@@ -62,6 +66,10 @@ function valueText(it:Dynamic):String {
         case "bool": return v == true ? "ON" : "OFF";
         case "percent": return Std.int((v == null ? 1 : v) * 100 + 0.5) + "%";
         case "ms": return (v == null ? 0 : v) + " ms";
+        case "keys":
+            var out = "";
+            for (l in 0...4) out += (l > 0 ? "  " : "") + (l == bindLane ? "_" : WebOptions.keyLabel(l));
+            return out;
         default: return "";
     }
 }
@@ -73,7 +81,11 @@ function refresh() {
         texts[i].text = (i == cur ? "> " : "   ") + it.label + (v != "" ? ":  " + v : "");
         texts[i].color = i == cur ? selectedColor : 0xFFFFFFFF;
     }
-    desc.text = items[cur].desc;
+    desc.text = bindLane >= 0 ? "Press the key for " + laneNames[bindLane] + "   (Esc: stop)" : items[cur].desc;
+}
+
+function isButton(it:Dynamic):Bool {
+    return it.type == "bool" || it.type == "action" || it.type == "keys" || it.type == "resetkeys";
 }
 
 function change(dir:Int) {
@@ -88,6 +100,10 @@ function change(dir:Int) {
         case "action":
             if (dir == 0) { leaving = true; WebOptions.openSongList(); }
             return;
+        case "keys":
+            if (dir == 0) { bindLane = 0; WebOptions.waitKey(0); }
+        case "resetkeys":
+            if (dir == 0) WebOptions.resetKeys();
     }
     FlxG.sound.play(Paths.sound('menu/scroll'));
     refresh();
@@ -95,11 +111,21 @@ function change(dir:Int) {
 
 function update(elapsed:Float) {
     if (leaving) return;
+    if (bindLane >= 0) {
+        // Waiting for keys: the web page catches the next key press.
+        if (!WebOptions.waiting()) {
+            if (WebOptions.cancelled) bindLane = -1;
+            else { bindLane++; if (bindLane < 4) WebOptions.waitKey(bindLane); else bindLane = -1; }
+            FlxG.sound.play(Paths.sound('menu/scroll'));
+            refresh();
+        }
+        return;
+    }
     if (controls.UP_P) { cur = (cur - 1 + items.length) % items.length; FlxG.sound.play(Paths.sound('menu/scroll')); refresh(); }
     if (controls.DOWN_P) { cur = (cur + 1) % items.length; FlxG.sound.play(Paths.sound('menu/scroll')); refresh(); }
 
     var it = items[cur];
-    if (it.type != "bool" && it.type != "action") {
+    if (!isButton(it)) {
         if (controls.LEFT_P) { holdTime = 0; change(-1); }
         if (controls.RIGHT_P) { holdTime = 0; change(1); }
         if (controls.LEFT || controls.RIGHT) {
@@ -111,14 +137,14 @@ function update(elapsed:Float) {
     }
 
     if (controls.ACCEPT) {
-        if (it.type == "bool" || it.type == "action") change(0);
+        if (isButton(it)) change(0);
     }
 
     if (FlxG.mouse.justPressed) {
         for (i in 0...texts.length) {
             if (FlxG.mouse.overlaps(texts[i])) {
                 cur = i;
-                if (items[i].type == "bool" || items[i].type == "action") change(0); else refresh();
+                if (isButton(items[i])) change(0); else refresh();
             }
         }
     }
