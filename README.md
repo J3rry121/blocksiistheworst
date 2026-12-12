@@ -1,3 +1,17 @@
+# Jerry's Unblocked School Game Website
+
+A paper-notebook themed game site (inspired by the Fundamental Paper Education vibe) that runs on GitHub Pages.
+
+- `index.html` is the game list, `play.html` runs a game.
+- Games in `projects/` load straight from this site. Games from the
+  [Offline-HTML-Games-Pack](https://github.com/J3rry121/Offline-HTML-Games-Pack) repo download on demand and are cached after the first play.
+- **Background picture:** put it at `site/assets/background.jpg` (see `site/assets/README.md`). A logo can go at `site/assets/logo.png`.
+- Game list lives in `site/games.js`. `site/tools/make_game_list.py` rebuilds it from both repos.
+- Press `~` on any page to jump to Google Classroom.
+- The old homepage is kept at `classic.html`.
+
+---
+
 # 3kh0.github.io
 
 ![GitHub issues](https://img.shields.io/github/issues/3kh0/3kh0.github.io?logo=github&style=flat-square) 

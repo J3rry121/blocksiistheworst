@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Playing... | Jerry's Unblocked School Game Website</title>
+  <link rel="icon" href="favicon.ico">
+  <link rel="stylesheet" href="site/style.css">
+</head>
+<body class="play">
+  <div class="play-wrap">
+    <div class="play-bar">
+      <a class="btn" href="./">← All games</a>
+      <h1 id="name">Loading…</h1>
+      <button class="btn" id="favBtn">☆ Favorite</button>
+      <button class="btn" id="reload">↻ Restart</button>
+      <button class="btn red" id="full">⛶ Fullscreen</button>
+    </div>
+    <div class="frame-box" id="box">
+      <iframe id="frame" allow="fullscreen; autoplay; gamepad; pointer-lock" allowfullscreen></iframe>
+      <div class="loader" id="loader">
+        <div>
+          <div class="msg" id="msg">Sharpening pencils…</div>
+          <div class="bar"><div id="prog"></div></div>
+          <small id="small"></small>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="site/games.js"></script>
+  <script src="site/app.js"></script>
+</body>
+</html>
