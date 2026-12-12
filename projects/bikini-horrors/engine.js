@@ -401,7 +401,19 @@ const SONG_NAMES = { carmaland: { name: 'Carmaland (Old)', cover: 'carmaland-old
 let G = null; // current song state
 let lastFrame = performance.now(), fpsCount = 0, fpsAt = 0;
 
+// The game is split into several files. If the browser kept an old index.html from its cache, the newer
+// files it needs may be missing: load them here so a stale page still works.
+const VERSION = '10';
+async function ensureParts() {
+  if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
+  const parts = [['hscript.js', () => typeof HScript !== 'undefined'], ['flixel.js', () => typeof resetFlx !== 'undefined'], ['scripts.js', () => typeof loadSongScripts !== 'undefined']];
+  for (const [file, ok] of parts) {
+    if (ok()) continue;
+    await new Promise((res, rej) => { const el = document.createElement('script'); el.src = file + '?v=' + VERSION; el.onload = res; el.onerror = () => rej(new Error('Could not load ' + file)); document.head.appendChild(el); });
+  }
+}
 async function boot() {
+  try { await ensureParts(); } catch (e) { $('loadText').textContent = 'Could not load the game files. Check your connection and reload.'; return; }
   $('loadText').textContent = 'Loading song list…';
   $('loading').classList.remove('hidden'); $('menu').classList.add('hidden');
   try {
