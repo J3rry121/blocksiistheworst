@@ -8,35 +8,54 @@
 </head>
 <body>
 <div id="wrap">
-  <canvas id="game" width="1280" height="720"></canvas>
-  <video id="video" playsinline></video>
-  <div id="menu" class="screen">
-    <h1>Bikini Horrors</h1>
-    <p class="sub">Arrow keys or D F J K to play. Enter to start, Esc to pause.</p>
-    <input id="search" placeholder="Search songs" autocomplete="off">
-    <ul id="songs"></ul>
-    <div class="opts">
-      <label><input type="checkbox" id="optDown"> Downscroll</label>
-      <label><input type="checkbox" id="optBot"> Botplay</label>
-      <label><input type="checkbox" id="optNoFail"> No fail</label>
-      <label>Note offset <input type="number" id="optOffset" value="0" step="5" style="width:60px"> ms</label>
+  <div id="stagebox">
+    <canvas id="game" width="1280" height="720"></canvas>
+
+    <div id="menu" class="screen menu">
+      <div id="menuBg"></div>
+      <div class="menuLeft">
+        <div class="logo">BIKINI <span>HORRORS</span></div>
+        <input id="search" placeholder="Search songs…" autocomplete="off">
+        <ul id="songs"></ul>
+      </div>
+      <div class="menuRight">
+        <div class="coverBox"><img id="cover" alt=""></div>
+        <div id="songTitle"></div>
+        <div id="songInfo"></div>
+        <button id="playBtn">▶ PLAY</button>
+        <div class="opts">
+          <button class="opt" data-opt="down">Downscroll</button>
+          <button class="opt" data-opt="bot">Botplay</button>
+          <button class="opt" data-opt="nofail">No fail</button>
+          <button class="opt" data-opt="hq">High quality</button>
+          <label class="offset">Offset <input type="number" id="optOffset" value="0" step="5"> ms</label>
+        </div>
+        <div class="hint">↑ ↓ pick a song · Enter play · Arrow keys or D F J K to hit notes · Esc pause</div>
+      </div>
     </div>
+
+    <div id="loading" class="screen hidden"><div id="loadText">Loading…</div><div class="bar"><div id="loadBar"></div></div></div>
+    <div id="pause" class="screen dim hidden">
+      <div class="panel">
+        <h1>PAUSED</h1>
+        <button data-act="resume">Resume</button>
+        <button data-act="restart">Restart song</button>
+        <button data-act="menu">Back to song list</button>
+      </div>
+    </div>
+    <div id="over" class="screen dim hidden">
+      <div class="panel">
+        <h1 id="overTitle">GAME OVER</h1>
+        <p id="overStats"></p>
+        <button data-act="restart">Try again</button>
+        <button data-act="menu">Back to song list</button>
+      </div>
+    </div>
+    <div id="fps"></div>
+    <div id="touch" class="hidden"><div></div><div></div><div></div><div></div></div>
   </div>
-  <div id="loading" class="screen hidden"><div id="loadText">Loading…</div><div class="bar"><div id="loadBar"></div></div></div>
-  <div id="pause" class="screen hidden">
-    <h1>Paused</h1>
-    <button data-act="resume">Resume</button>
-    <button data-act="restart">Restart song</button>
-    <button data-act="menu">Back to song list</button>
-  </div>
-  <div id="over" class="screen hidden">
-    <h1 id="overTitle">Game over</h1>
-    <p id="overStats"></p>
-    <button data-act="restart">Try again</button>
-    <button data-act="menu">Back to song list</button>
-  </div>
-  <div id="touch" class="hidden"><div></div><div></div><div></div><div></div></div>
 </div>
+<video id="video" playsinline crossorigin="anonymous"></video>
 <script src="engine.js"></script>
 </body>
 </html>
