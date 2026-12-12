@@ -9,7 +9,15 @@ const SWAG = 160 * 0.7; // note width
 const DIRS = ['LEFT', 'DOWN', 'UP', 'RIGHT'];
 const NOTE_COLORS = ['purple', 'blue', 'green', 'red'];
 const STRUM_NAMES = ['left', 'down', 'up', 'right'];
-const KEYS = [['ArrowLeft', 'KeyD', 'KeyA'], ['ArrowDown', 'KeyF', 'KeyS'], ['ArrowUp', 'KeyJ', 'KeyW'], ['ArrowRight', 'KeyK', 'KeyL']];
+const DEFAULT_KEYS = [['ArrowLeft', 'KeyD', 'KeyA'], ['ArrowDown', 'KeyF', 'KeyS'], ['ArrowUp', 'KeyJ', 'KeyW'], ['ArrowRight', 'KeyK', 'KeyL']];
+let KEYS = DEFAULT_KEYS.map((k) => k.slice());
+// Keybinds from the options screen: opts.keys[lane] is the player's key for that lane. The arrow keys always
+// work too, so the menus can't become unreachable.
+function applyKeyBinds() {
+  const b = Array.isArray(opts.keys) ? opts.keys : [];
+  const custom = new Set(b.filter(Boolean));
+  KEYS = DEFAULT_KEYS.map((d, i) => (b[i] ? [b[i], d[0]] : d.filter((k) => !custom.has(k))));
+}
 const RATINGS = [['sick', 45, 350, 1], ['good', 90, 200, 0.75], ['bad', 135, 100, 0.5], ['shit', 166, 50, 0.25]];
 const HIT_WINDOW = 166;
 
@@ -422,7 +430,7 @@ let lastFrame = performance.now(), fpsCount = 0, fpsAt = 0;
 
 // The game is split into several files. If the browser kept an old index.html from its cache, the newer
 // files it needs may be missing: load them here so a stale page still works.
-const VERSION = '16';
+const VERSION = '17';
 // index.html carries its own version. If it is older than this script, the browser served a cached page:
 // reload it once under a fresh address so the new page (and its buttons) arrive.
 function reloadIfStale() {
@@ -523,6 +531,7 @@ function buildMenu() {
   renderSongs();
 }
 const saveOpts = () => localStorage.setItem('bh-opts', JSON.stringify(opts));
+applyKeyBinds();
 function visibleSongs() {
   const q = $('search').value.trim().toLowerCase();
   return SONGS.filter((s) => !q || s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q));
@@ -620,6 +629,7 @@ async function startSong(song, diff) {
     charJobs.push(track(loadCharacter(name, sl.type === 1 || sl.position === 'boyfriend')).then((ch) => { g.charCache[s] = ch; }));
   }
   const skinP = track(loadAtlas('images/game/notes/default'));
+  const splashP = track(loadAtlas('images/game/splashes/default').catch(() => null));
   const ratingP = Promise.all(['sick', 'good', 'bad', 'shit', ...Array.from({ length: 10 }, (_, i) => 'num' + i)].map((n) => {
     const p = findImage('images/game/score/' + n); return p ? track(loadImg(p)).then((im) => [n, im]) : null;
   }));
@@ -638,6 +648,7 @@ async function startSong(song, diff) {
   g.stages = Object.fromEntries((await extraStagesP).filter(Boolean)); g.stages[chart.stage] = stage; g.firstStage = stage;
   for (const sl of g.strumLines) sl.chars = sl.chars.filter(Boolean);
   g.skin = await skinP;
+  g.splashAtlas = await splashP;
   g.ratingImgs = Object.fromEntries((await ratingP).filter(Boolean));
   g.countImgs = await countP;
   g.inst = await instP; g.voices = (await voiceP).filter(Boolean);
@@ -796,11 +807,59 @@ function endSong(won) {
   }
   saveHighscore(g, won);
   g.state = 'over'; stopAudio(); hideVideo();
+  if (!won && startCustomGameOver(g)) return; // the mod's own game over (the credits video, or a jumpscare)
   if (won && songFinishedToMenu()) return; // the mod's menus take over (freeplay, or a cutscene screen)
   $('overTitle').textContent = won ? 'Song cleared!' : 'Game over';
   const acc = g.hits ? (g.accSum / (g.hits + g.misses) * 100).toFixed(2) : '0.00';
   $('overStats').textContent = `Score ${g.score} · Misses ${g.misses} · Accuracy ${acc}%`;
   $('over').classList.remove('hidden');
+}
+
+// Like the mod's customGameOver.hx: songs name a video in meta.customGameOver (most use "credits").
+// Enter tries again, Escape goes back; the video ending tries again too.
+function startCustomGameOver(g) {
+  const name = g.meta && g.meta.customGameOver; if (!name) return false;
+  const go = { t: 0, leaving: null, fade: 0 };
+  if (name === 'fortnite') {
+    loadAtlas('images/fortnite/jumpscare').then((atlas) => {
+      if (G !== g || !atlas) return;
+      const s = new Sprite(atlas); s.addAnim('jump', 'jumpscare', 24, false); s.play('jump');
+      s.x = (W - s.baseW) / 2; s.y = (H - s.baseH) / 2; s.scrollX = s.scrollY = 0; go.sprite = s;
+    }).catch(() => {});
+    playSound('sounds/fortnite/jumpscare');
+  } else {
+    const p = findFile('videos/' + name, ['.mp4']); if (!p) return false;
+    playVideo(name);
+    $('video').onended = () => leaveCustomGameOver('retry');
+  }
+  g.customOver = go;
+  return true;
+}
+document.getElementById('game').addEventListener('pointerdown', () => { if (G && G.customOver) leaveCustomGameOver('retry'); });
+function leaveCustomGameOver(how) {
+  const g = G; if (!g || !g.customOver || g.customOver.leaving) return;
+  g.customOver.leaving = how; g.customOver.fade = 0;
+}
+function playSoundThen(path, done) {
+  const p = findFile(path, ['.ogg']); if (!p) { done(); return; }
+  audioBuf(p).then((b) => {
+    const s = AC.createBufferSource(), gn = AC.createGain(); gn.gain.value = 1;
+    s.buffer = b; s.connect(gn).connect(MASTER); s.onended = done; s.start();
+  }).catch(done);
+}
+function drawCustomGameOver(g, dt) {
+  const go = g.customOver;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  if (go.sprite) {
+    go.sprite.update(dt);
+    if (go.sprite.finished && !go.voice) { go.voice = true; go.sprite.visible = false; playSoundThen('sounds/fortnite/v_' + (1 + Math.floor(Math.random() * 3)), () => leaveCustomGameOver('retry')); }
+    go.sprite.draw(ctx, null);
+  } else drawVideo();
+  if (go.leaving) {
+    go.fade = Math.min(1, go.fade + dt / 500);
+    ctx.globalAlpha = go.fade; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+    if (go.fade >= 1 && !go.done) { go.done = true; hideVideo(); if (go.leaving === 'retry') restartSong(); else backToMenu(); }
+  }
 }
 
 // ---------------------------------------------------------------- input
@@ -816,9 +875,10 @@ document.addEventListener('keydown', (e) => {
     else if (e.key.length === 1 && document.activeElement !== $('search')) $('search').focus();
     return;
   }
+  if (G.customOver) { if (e.key === 'Enter') leaveCustomGameOver('retry'); else if (e.key === 'Escape') leaveCustomGameOver('menu'); e.preventDefault(); return; }
   if (e.key === 'Escape' || e.key === 'Enter' && G.state === 'playing') { if (G.state === 'playing') pauseGame(); else if (G.state === 'paused') resumeGame(); e.preventDefault(); return; }
   if (e.key === 'Enter' && G.state === 'paused') { resumeGame(); return; }
-  if (e.key === 'r' && G.state === 'playing' && e.ctrlKey === false) { G.health = 0; return; }
+  if (e.key === 'r' && G.state === 'playing' && e.ctrlKey === false && keyLane(e.code) < 0) { G.health = 0; return; }
   const lane = keyLane(e.code);
   if (lane < 0 || e.repeat) return;
   e.preventDefault();
@@ -865,7 +925,9 @@ function release(lane) {
 function hitNote(g, sl, n, t) {
   n.hit = true;
   const strum = sl.strums[n.lane];
-  const ev = scriptEvent(sl.cpu && !sl.isPlayer ? 'onDadHit' : 'onPlayerHit', { note: n, character: sl.chars[0], characters: sl.chars, direction: n.lane, noteType: n.type, strumLineID: sl.ID, strumLine: sl, player: !sl.cpu, showSplash: false, animSuffix: '', healthGain: 0.023, score: 350, countAsCombo: true, misses: false, rating: 'sick', ratingPrefix: '', ratingSuffix: '', forceAnim: true, unmuteVocals: true, deleteNote: true });
+  // The rating decides the splash: like Codename, the player's "sick" hits splash.
+  const r = opts.bot ? RATINGS[0] : RATINGS.find((x) => Math.abs(n.time - t) <= x[1]) || RATINGS[3];
+  const ev = scriptEvent(sl.cpu && !sl.isPlayer ? 'onDadHit' : 'onPlayerHit', { note: n, character: sl.chars[0], characters: sl.chars, direction: n.lane, noteType: n.type, strumLineID: sl.ID, strumLine: sl, player: !sl.cpu, showSplash: sl === g.strumLines[g.playerLine] && r[0] === 'sick', animSuffix: '', healthGain: 0.023, score: 350, countAsCombo: true, misses: false, rating: r[0], ratingPrefix: '', ratingSuffix: '', forceAnim: true, unmuteVocals: true, deleteNote: true });
   callScripts('onNoteHit', ev);
   if (ev.cancelled) return;
   strum.play('confirm'); strum.resetAt = sl.cpu ? t + 150 + n.len : Infinity;
@@ -878,15 +940,36 @@ function hitNote(g, sl, n, t) {
     for (const ch of targets) if (ch.lockAnim <= 0) ch.sing(n.lane, false, alt);
   }
   if (g.voiceGain) g.voiceGain.gain.value = 1;
+  if (ev.showSplash && !opts.noSplash) addSplash(g, sl, n.lane);
   if (!sl.cpu) {
-    const diff = Math.abs(n.time - t);
-    const r = opts.bot ? RATINGS[0] : RATINGS.find((x) => diff <= x[1]) || RATINGS[3];
     g.score += r[2]; g.combo++; g.hits++; g.accSum += r[3];
     g.health = Math.min(2, g.health + 0.023);
     g.popups.push({ img: g.ratingImgs[r[0]], combo: g.combo, t: 0 });
     if (g.popups.length > 6) g.popups.shift();
   } else if (sl.isPlayer === false && g.drain) {
     g.health = Math.max(g.drain.min, g.health - g.drain.amount);
+  }
+}
+function addSplash(g, sl, lane) {
+  const atlas = g.splashAtlas; if (!atlas) return;
+  const strum = sl.strums[lane]; if (!strum) return;
+  const s = new Sprite(atlas), c = NOTE_COLORS[lane % 4];
+  const k = 1 + Math.floor(Math.random() * 2);
+  s.addAnim('splash', 'note impact ' + k + ' ' + c, 24, false);
+  if (!s.play('splash')) return;
+  s.strum = strum;
+  (sl.splashes || (sl.splashes = [])).push(s);
+  if (sl.splashes.length > 8) sl.splashes.shift();
+}
+function drawSplashes(g, sl, dt) {
+  if (!sl.splashes || !sl.splashes.length) return;
+  sl.splashes = sl.splashes.filter((s) => !s.finished);
+  for (const s of sl.splashes) {
+    s.update(dt);
+    const st = s.strum;
+    s.x = st.x + st.width / 2 - s.baseW / 2; s.y = st.y + st.height / 2 - s.baseH / 2;
+    s.alpha = 0.6 * (st.alpha == null ? 1 : st.alpha);
+    if (st.visible !== false) s.draw(ctx, null);
   }
 }
 function missNote(g, sl, n, fromHold) {
@@ -1070,6 +1153,7 @@ function frame(now) {
   if (G && G.isMenu) { menuFrame(dt); endFrameInput(); applyPendingSwitch(); return; }
   if (!G) { if (MENU.loading) drawMenuLoading(); endFrameInput(); applyPendingSwitch(); return; }
   if (G.state === 'loading') return;
+  if (G.customOver) { drawCustomGameOver(G, dt); endFrameInput(); applyPendingSwitch(); return; }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   const g = G;
@@ -1276,7 +1360,7 @@ function render(g, dt) {
 // The engine's own HUD: strums and notes, health bar, rating popups. Drawn inside the camHUD pass.
 function drawHudLayer(g) {
   if (g.hudHidden) return;
-  for (const sl of g.strumLines) if (sl.visible) drawStrumLine(g, sl);
+  for (const sl of g.strumLines) if (sl.visible) { drawStrumLine(g, sl); drawSplashes(g, sl, g.lastDt || 16); }
   if (g.ps && g.ps.hudVisible === false) return;
   drawHealth(g);
   drawPopups(g, g.lastDt || 16);
