@@ -9,7 +9,8 @@ A paper-notebook themed game site (inspired by the Fundamental Paper Education v
 - Game list lives in `site/games.js`. `site/tools/make_game_list.py` rebuilds it from both repos.
 - **Banner pictures** (the rotating slideshow on Home) are listed in `index.html` (`HERO_IMAGES`) and live in `site/assets/`.
 - **Sidebar:** Home, Games, Settings. Add a page by adding a line to the `SIDEBAR` list at the top of `site/app.js`.
-- **Settings:** tab disguise, panic key (default `~`) and where it sends you, games per row, background on/off, clear favorites/recents.
+- **Profiles:** the Profile page makes profiles saved in this browser (name, icon or photo, stats, own favorites/recents/settings). Save backup / Load backup moves a profile to another computer.
+- **Settings:** tab disguise, panic key (default `~`) and where it sends you, games per row, background on/off, clear favorites/recents, open in about:blank (or always), ask before closing the tab.
 - The old homepage is kept at `classic.html`.
 
 ---

@@ -5,8 +5,9 @@
 const SIDEBAR = [
   { view: 'home', icon: '🏠', label: 'Home' },
   { view: 'projects', icon: '📚', label: 'Projects' },
+  { view: 'profile', icon: '🪪', label: 'Profile' },
   { view: 'settings', icon: '⚙️', label: 'Settings' },
-  // { href: 'proxy.html', icon: '🌐', label: 'Proxy' },   <- example of adding one later
+  // { href: 'other.html', icon: '📝', label: 'Other' },   <- example of adding one later
 ];
 
 // Category names shown on the site (school subjects instead of game types)
@@ -21,9 +22,25 @@ const SUBJECTS = {
     .map(g => Object.assign({}, g, { cat: SUBJECTS[g.cat] || g.cat }));
   const byId = Object.fromEntries(GAMES.map(g => [g.id, g]));
   for (const [from, to] of Object.entries(window.GAME_ALIASES || {})) if (!byId[from] && byId[to]) byId[from] = byId[to];
+  // ---------------- storage + profiles ----------------
+  // Everything is saved in this browser. Each profile gets its own favorites, recents, stats and settings.
+  // The guest (no profile) uses the plain "jerry." keys, so data from before profiles existed still works.
+  const raw = {
+    get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+    del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+  };
+  const profiles = {
+    list: () => raw.get('jerry.profiles', []),
+    save: list => raw.set('jerry.profiles', list),
+    activeId: () => raw.get('jerry.activeProfile', ''),
+    active() { const id = this.activeId(); return this.list().find(p => p.id === id) || null; },
+    prefix: id => id ? 'jerry.p.' + id + '.' : 'jerry.',
+  };
+  const PER_PROFILE = ['favs', 'recent', 'plays', 'seconds', 'cloak', 'panicKey', 'panicUrl', 'bgOn', 'slideOn', 'cols', 'blankAuto', 'confirmLeave'];
   const store = {
-    get(k, d) { try { const v = JSON.parse(localStorage.getItem('jerry.' + k)); return v === null ? d : v; } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem('jerry.' + k, JSON.stringify(v)); } catch (e) {} }
+    get(k, d) { return raw.get(profiles.prefix(profiles.activeId()) + k, d); },
+    set(k, v) { raw.set(profiles.prefix(profiles.activeId()) + k, v); },
   };
   const favs = new Set(store.get('favs', []).map(id => (window.GAME_ALIASES || {})[id] || id));
   const saveFavs = () => store.set('favs', [...favs]);
@@ -47,7 +64,44 @@ const SUBJECTS = {
   const settings = () => ({
     cloak: store.get('cloak', ''), panicKey: store.get('panicKey', '~'), panicUrl: store.get('panicUrl', 'https://classroom.google.com/'),
     bgOn: store.get('bgOn', true), slideOn: store.get('slideOn', true), cols: store.get('cols', innerWidth < 700 ? 3 : 7),
+    blankAuto: store.get('blankAuto', false), confirmLeave: store.get('confirmLeave', false),
   });
+  const inBlank = (() => { try { return window.top !== window && !!window.top.__jerryBlank; } catch (e) { return false; } })();
+
+  // Open the whole site inside an about:blank tab (the address bar and history just say about:blank).
+  function openInBlank() {
+    const s = settings();
+    const w = window.open('about:blank', '_blank');
+    if (!w) return false;
+    const c = CLOAKS[s.cloak];
+    w.__jerryBlank = true;
+    const d = w.document;
+    const css = d.createElement('style');
+    css.textContent = 'html,body{margin:0;height:100%;overflow:hidden;background:#262b52}iframe{border:0;width:100%;height:100%;display:block}';
+    d.head.appendChild(css);
+    d.title = c ? c[0] : "Jerry's School Projects";
+    const icon = d.createElement('link'); icon.rel = 'icon'; icon.href = c ? c[1] : new URL('favicon.ico', location.href).href; d.head.appendChild(icon);
+    const f = d.createElement('iframe'); f.src = location.href.split('#')[0] + (location.hash || '');
+    f.allow = 'fullscreen; autoplay; gamepad; pointer-lock'; f.setAttribute('allowfullscreen', '');
+    d.body.appendChild(f);
+    if (s.confirmLeave) w.onbeforeunload = e => { e.preventDefault(); e.returnValue = ''; };
+    location.replace(s.panicUrl || 'https://classroom.google.com/');
+    return true;
+  }
+  function autoBlank() {
+    if (inBlank || window.top !== window || !settings().blankAuto) return;
+    if (openInBlank()) return;
+    // the browser blocked the pop-up: open it on the first click instead
+    const bar = document.createElement('div');
+    bar.className = 'blank-bar';
+    bar.textContent = 'Click anywhere to open the site in about:blank (or allow pop-ups for this site).';
+    document.body.appendChild(bar);
+    addEventListener('click', () => { bar.remove(); openInBlank(); }, { once: true, capture: true });
+  }
+  function applyConfirmLeave() {
+    if (inBlank) return; // the about:blank tab handles it
+    window.onbeforeunload = settings().confirmLeave ? (e => { e.preventDefault(); e.returnValue = ''; }) : null;
+  }
   function applyCloak() {
     const c = CLOAKS[settings().cloak];
     if (!c) return;
@@ -65,7 +119,12 @@ const SUBJECTS = {
     const s = settings();
     if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
     const k = s.panicKey;
-    if (e.key === k || (k === '~' && e.key === '`')) location.replace(s.panicUrl || 'https://classroom.google.com/');
+    if (e.key === k || (k === '~' && e.key === '`')) {
+      window.onbeforeunload = null;
+      const target = inBlank ? window.top : window;
+      try { target.onbeforeunload = null; target.location.replace(s.panicUrl || 'https://classroom.google.com/'); }
+      catch (err) { location.replace(s.panicUrl || 'https://classroom.google.com/'); }
+    }
   });
 
   // ---------------- cards ----------------
@@ -177,9 +236,167 @@ const SUBJECTS = {
     $('colsSetting').onchange = () => setCols($('colsSetting').value);
     $('clearRecent').onclick = () => { store.set('recent', []); refresh(); $('clearRecent').textContent = 'Cleared ✓'; };
     $('clearFavs').onclick = () => { favs.clear(); saveFavs(); refresh(); $('clearFavs').textContent = 'Cleared ✓'; };
+    $('blankAuto').checked = s.blankAuto; $('confirmLeave').checked = s.confirmLeave;
+    $('blankNow').onclick = () => { if (!openInBlank()) $('blankNow').textContent = 'Pop-up blocked: allow pop-ups and try again'; };
+    if (inBlank) { $('blankNow').disabled = true; $('blankNow').textContent = "You're already in about:blank ✓"; }
+    $('blankAuto').onchange = () => store.set('blankAuto', $('blankAuto').checked);
+    $('confirmLeave').onchange = () => { store.set('confirmLeave', $('confirmLeave').checked); applyConfirmLeave(); };
     rerender.push(() => { $('colsSetting').value = settings().cols; });
 
+    profileView(refresh);
     route();
+  }
+
+  // ---------------- profile page ----------------
+  const AVATARS = ['📝', '✏️', '📐', '🧪', '🎨', '📎', '🦈', '🐙', '🦊', '🐸', '👾', '🤖', '👻', '🔥', '⭐', '🍕'];
+  const AV_COLORS = ['#f6c9d6', '#fbe7a6', '#c9e7f6', '#d9cdf3', '#cdeed6', '#ffd9b8', '#262b52', '#d33a2c'];
+  const fmtTime = sec => sec < 60 ? `${sec | 0} sec` : sec < 3600 ? `${Math.round(sec / 60)} min` : `${(sec / 3600).toFixed(1)} hr`;
+  function avatarHtml(p, big) {
+    const bg = p ? p.color : '#fff';
+    const fg = p && (p.color === '#262b52' || p.color === '#d33a2c') ? '#fff' : 'var(--red-pen)';
+    const inner = p ? (p.photo ? `<img src="${esc(p.photo)}" alt="">` : esc(p.avatar)) : 'J';
+    return `<span class="avatar${big ? ' big' : ''}" style="background:${bg};color:${fg}">${inner}</span>`;
+  }
+  function paintSideAvatar() {
+    const p = profiles.active();
+    const logo = document.querySelector('.side-logo');
+    if (logo) { logo.innerHTML = avatarHtml(p); logo.href = '#profile'; logo.title = p ? p.name : 'Make a profile'; }
+    const hi = $('helloName'); if (hi) hi.textContent = p ? `Welcome back, ${p.name}!` : '';
+  }
+
+  function profileView(refreshAll) {
+    const box = $('profileBox');
+    let editing = null; // draft while creating/editing
+    const switchTo = id => { raw.set('jerry.activeProfile', id); location.reload(); };
+
+    function statsFor(id) {
+      const pre = profiles.prefix(id);
+      const plays = raw.get(pre + 'plays', {}), recent = raw.get(pre + 'recent', []), fv = raw.get(pre + 'favs', []);
+      const total = Object.values(plays).reduce((a, b) => a + b, 0);
+      const top = Object.entries(plays).sort((a, b) => b[1] - a[1]).map(([gid, n]) => [byId[gid], n]).filter(x => x[0]);
+      const subj = {}; top.forEach(([g, n]) => subj[g.cat] = (subj[g.cat] || 0) + n);
+      const topSubj = Object.entries(subj).sort((a, b) => b[1] - a[1])[0];
+      return { total, favs: fv.length, recentCount: recent.length, seconds: raw.get(pre + 'seconds', 0), top: top.slice(0, 5), topSubj: topSubj ? topSubj[0] : '—' };
+    }
+
+    function editor(p) {
+      editing = Object.assign({ name: '', avatar: AVATARS[0], color: AV_COLORS[0], photo: '' }, p || {});
+      const draw = () => {
+        box.innerHTML = `<div class="note-card profile-edit">
+          <h3>${p ? 'Edit profile' : 'Make a profile'}</h3>
+          <p>Profiles are saved in this browser. Each one keeps its own favorites, recents, stats and settings.</p>
+          <div class="pe-preview">${avatarHtml(editing, true)}</div>
+          <label class="row">Name <input class="field" id="peName" maxlength="24" value="${esc(editing.name)}" placeholder="your name"></label>
+          <div class="pe-label">Icon</div>
+          <div class="pe-grid">${AVATARS.map(a => `<button class="pe-av ${a === editing.avatar && !editing.photo ? 'on' : ''}" data-av="${a}">${a}</button>`).join('')}
+            <label class="pe-av pe-upload ${editing.photo ? 'on' : ''}" title="Use a picture">📷<input type="file" id="pePhoto" accept="image/*" hidden></label></div>
+          <div class="pe-label">Color</div>
+          <div class="pe-grid">${AV_COLORS.map(c => `<button class="pe-col ${c === editing.color ? 'on' : ''}" data-col="${c}" style="background:${c}"></button>`).join('')}</div>
+          <div class="pe-actions"><button class="btn red" id="peSave">${p ? 'Save' : 'Create profile'}</button>
+            ${p || profiles.list().length ? '<button class="btn" id="peCancel">Cancel</button>' : ''}</div>
+          <p class="pe-err" id="peErr"></p>
+        </div>`;
+        $('peName').oninput = () => { editing.name = $('peName').value; };
+        box.querySelectorAll('[data-av]').forEach(b => b.onclick = () => { editing.avatar = b.dataset.av; editing.photo = ''; draw(); });
+        box.querySelectorAll('[data-col]').forEach(b => b.onclick = () => { editing.color = b.dataset.col; draw(); });
+        $('pePhoto').onchange = () => {
+          const f = $('pePhoto').files[0]; if (!f) return;
+          const img = new Image();
+          img.onload = () => { // shrink to a small square so it fits in storage
+            const c = document.createElement('canvas'); c.width = c.height = 128;
+            const k = Math.min(img.width, img.height);
+            c.getContext('2d').drawImage(img, (img.width - k) / 2, (img.height - k) / 2, k, k, 0, 0, 128, 128);
+            editing.photo = c.toDataURL('image/jpeg', 0.8); URL.revokeObjectURL(img.src); draw();
+          };
+          img.src = URL.createObjectURL(f);
+        };
+        $('peSave').onclick = () => {
+          const name = editing.name.trim();
+          if (!name) { $('peErr').textContent = 'Type a name first.'; return; }
+          const list = profiles.list();
+          if (list.some(x => x.name.toLowerCase() === name.toLowerCase() && (!p || x.id !== p.id))) { $('peErr').textContent = 'That name is already taken on this computer.'; return; }
+          if (p) {
+            Object.assign(list.find(x => x.id === p.id), { name, avatar: editing.avatar, color: editing.color, photo: editing.photo });
+            profiles.save(list); paintSideAvatar(); show();
+          } else {
+            const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+            // the first profile takes over the guest's favorites, recents and settings
+            if (!list.length) PER_PROFILE.forEach(k => { const v = raw.get('jerry.' + k, null); if (v !== null) raw.set(profiles.prefix(id) + k, v); });
+            list.push({ id, name, avatar: editing.avatar, color: editing.color, photo: editing.photo, created: Date.now() });
+            profiles.save(list); switchTo(id);
+          }
+        };
+        const cancel = $('peCancel'); if (cancel) cancel.onclick = show;
+      };
+      draw();
+    }
+
+    function show() {
+      const p = profiles.active(), list = profiles.list();
+      if (!p) {
+        box.innerHTML = `<div class="note-card">
+            <h3>You're a guest</h3>
+            <p>Make a profile to keep your favorites, recents and stats under your name.</p>
+            <button class="btn red" id="pNew">＋ Make a profile</button>
+            <button class="btn" id="pImport">Load a backup file</button>
+          </div>` + (list.length ? `<div class="note-card"><h3>Profiles on this computer</h3><div class="p-list">${list.map(x =>
+            `<button class="p-pick" data-id="${esc(x.id)}">${avatarHtml(x)}<span>${esc(x.name)}</span></button>`).join('')}</div></div>` : '');
+      } else {
+        const st = statsFor(p.id);
+        box.innerHTML = `<div class="note-card p-card">
+            <div class="p-head">${avatarHtml(p, true)}<div><h3>${esc(p.name)}</h3><p>Student since ${new Date(p.created).toLocaleDateString()}</p></div></div>
+            <div class="p-stats">
+              <div><b>${st.total}</b><span>projects opened</span></div>
+              <div><b>${fmtTime(st.seconds)}</b><span>time spent</span></div>
+              <div><b>${st.favs}</b><span>favorites</span></div>
+              <div><b>${esc(st.topSubj)}</b><span>best subject</span></div>
+            </div>
+            <div class="pe-actions"><button class="btn" id="pEdit">✏️ Edit</button><button class="btn" id="pExport">💾 Save backup</button>
+              <button class="btn" id="pImport">📂 Load backup</button><button class="btn" id="pOut">Sign out</button><button class="btn danger" id="pDelete">Delete</button></div>
+          </div>
+          <div class="note-card"><h3>Most opened</h3>${st.top.length ? `<ol class="p-top">${st.top.map(([g, n]) =>
+            `<li><a href="${playUrl(g)}">${esc(g.title)}</a> <span>${n}×</span></li>`).join('')}</ol>` : '<p>Nothing yet. Go open a project!</p>'}</div>
+          <div class="note-card"><h3>Switch profile</h3><div class="p-list">${list.map(x =>
+            `<button class="p-pick ${x.id === p.id ? 'on' : ''}" data-id="${esc(x.id)}">${avatarHtml(x)}<span>${esc(x.name)}</span></button>`).join('')}
+            <button class="p-pick" id="pNew"><span class="avatar">＋</span><span>New</span></button></div></div>`;
+        $('pEdit').onclick = () => editor(p);
+        $('pOut').onclick = () => switchTo('');
+        $('pDelete').onclick = () => {
+          const b = $('pDelete');
+          if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Click again to delete forever'; return; }
+          PER_PROFILE.forEach(k => raw.del(profiles.prefix(p.id) + k));
+          profiles.save(profiles.list().filter(x => x.id !== p.id)); switchTo('');
+        };
+        $('pExport').onclick = () => {
+          const data = { type: 'jerry-profile', version: 1, profile: p, data: {} };
+          PER_PROFILE.forEach(k => { const v = raw.get(profiles.prefix(p.id) + k, null); if (v !== null) data.data[k] = v; });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+          a.download = `${p.name.replace(/[^\w-]+/g, '_')}-profile.json`; a.click();
+        };
+      }
+      const nb = $('pNew'); if (nb) nb.onclick = () => editor(null);
+      box.querySelectorAll('.p-pick[data-id]').forEach(b => b.onclick = () => switchTo(b.dataset.id));
+      $('pImport').onclick = () => {
+        const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+        inp.onchange = async () => {
+          try {
+            const d = JSON.parse(await inp.files[0].text());
+            if (d.type !== 'jerry-profile' || !d.profile || !d.profile.name) throw 0;
+            const list = profiles.list();
+            let prof = list.find(x => x.id === d.profile.id);
+            if (!prof) { prof = Object.assign({}, d.profile); if (!prof.id) prof.id = Date.now().toString(36); list.push(prof); }
+            else Object.assign(prof, d.profile);
+            profiles.save(list);
+            Object.entries(d.data || {}).forEach(([k, v]) => { if (PER_PROFILE.includes(k)) raw.set(profiles.prefix(prof.id) + k, v); });
+            switchTo(prof.id);
+          } catch (e) { $('pImport').textContent = "That file isn't a profile backup"; }
+        };
+        inp.click();
+      };
+    }
+    show();
+    paintSideAvatar();
   }
 
   // ---------------- banner slideshow + bunting ----------------
@@ -214,6 +431,9 @@ const SUBJECTS = {
     applyCloak();
     $('name').textContent = g.title;
     store.set('recent', [id, ...store.get('recent', []).filter(x => x !== id)].slice(0, 21));
+    const realId = g.id; const plays = store.get('plays', {}); plays[realId] = (plays[realId] || 0) + 1; store.set('plays', plays);
+    // count time spent while the tab is visible
+    setInterval(() => { if (document.visibilityState === 'visible') store.set('seconds', store.get('seconds', 0) + 15); }, 15000);
     const favBtn = $('favBtn');
     const paintFav = () => favBtn.textContent = favs.has(id) ? '★ Favorited' : '☆ Favorite';
     paintFav();
@@ -271,5 +491,8 @@ const SUBJECTS = {
 
   applyLook();
   applyCloak();
+  applyConfirmLeave();
+  if (inBlank) document.documentElement.classList.add('in-blank');
   document.body.classList.contains('play') ? play() : home();
+  autoBlank();
 })();

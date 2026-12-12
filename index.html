@@ -34,6 +34,7 @@
         <div class="dots" id="dots"></div>
       </header>
 
+      <p class="hello" id="helloName"></p>
       <div class="home-actions">
         <a class="btn red" href="#projects">📚 Browse all <span id="gameCount"></span> projects</a>
         <button class="btn" id="homeRandom">🎲 Surprise me</button>
@@ -80,6 +81,12 @@
       <div class="grid" id="grid"></div>
     </section>
 
+    <!-- ============ PROFILE ============ -->
+    <section class="view" data-view="profile" hidden>
+      <h2 class="page-title">Profile</h2>
+      <div class="settings" id="profileBox"></div>
+    </section>
+
     <!-- ============ SETTINGS ============ -->
     <section class="view" data-view="settings" hidden>
       <h2 class="page-title">Settings</h2>
@@ -97,6 +104,13 @@
           </select>
         </div>
         <div class="note-card">
+          <h3>about:blank</h3>
+          <p>Open the site inside an about:blank tab. The address bar and history just show about:blank, and this tab goes to your panic page.</p>
+          <button class="btn red" id="blankNow">Open in about:blank</button>
+          <label class="row"><input type="checkbox" id="blankAuto"> Always open in about:blank</label>
+          <label class="row"><input type="checkbox" id="confirmLeave"> Ask before closing the tab</label>
+        </div>
+        <div class="note-card">
           <h3>Panic button</h3>
           <p>Press this key on any page to instantly leave the site.</p>
           <label class="row">Key <input class="field short" id="panicKey" maxlength="1"></label>
@@ -110,7 +124,7 @@
         </div>
         <div class="note-card">
           <h3>Clean up</h3>
-          <p>Saved on this computer only.</p>
+          <p>Saved on this computer only (for the profile you're signed in to).</p>
           <button class="btn" id="clearRecent">Clear recents</button>
           <button class="btn" id="clearFavs">Clear favorites</button>
         </div>
