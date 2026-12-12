@@ -1,0 +1,157 @@
+/* =====================================================================
+   Jerry's Unblocked School Game Website — paper notebook theme
+   ---------------------------------------------------------------------
+   BACKGROUND IMAGE: drop your picture at  site/assets/background.jpg
+   (or change the file name on the --background-image line below).
+   If the file isn't there, the plain notebook paper shows instead.
+   ===================================================================== */
+:root {
+  --background-image: url("assets/background.jpg");
+  --background-dim: rgba(250, 247, 238, 0.55); /* paper wash over your image so text stays readable; set to transparent to turn off */
+
+  --paper: #fbf8ef;
+  --paper-dark: #efe9d8;
+  --line: #b9d3ea;
+  --margin: #e0605e;
+  --ink: #1f2a44;
+  --pencil: #4a4a4a;
+  --red-pen: #d33a2c;
+  --blue-pen: #2346a8;
+  --highlight: #fff27a;
+  --sticky: #ffe680;
+  --tape: rgba(240, 232, 200, 0.75);
+}
+
+@font-face { font-family: "Hand"; src: url("fonts/patrick-hand.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Marker"; src: url("fonts/permanent-marker.woff2") format("woff2"); font-display: swap; }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  font-family: "Hand", "Segoe Print", "Comic Sans MS", cursive;
+  font-size: 20px;
+  color: var(--ink);
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(var(--background-dim), var(--background-dim)),
+    var(--background-image),
+    linear-gradient(90deg, transparent 78px, var(--margin) 78px, var(--margin) 80px, transparent 80px),
+    repeating-linear-gradient(var(--paper) 0 31px, var(--line) 31px 32px);
+  background-size: cover, cover, auto, auto;
+  background-position: center, center, 0 0, 0 0;
+  background-attachment: fixed, fixed, scroll, scroll;
+}
+/* hole punches down the left */
+body::before {
+  content: ""; position: fixed; left: 26px; top: 0; bottom: 0; width: 26px; pointer-events: none; z-index: 0;
+  background: radial-gradient(circle at 13px 13px, #d9d2bf 0 11px, #c2baa4 11px 12.5px, transparent 13px) 0 60px / 26px 33vh repeat-y;
+}
+a { color: var(--blue-pen); }
+button { font: inherit; color: inherit; cursor: pointer; }
+
+.page { position: relative; z-index: 1; max-width: 1320px; margin: 0 auto; padding: 18px 28px 60px 104px; }
+
+/* ---------- header ---------- */
+.top { position: relative; display: flex; align-items: center; gap: 18px; padding-right: 120px; }
+.logo-slot { width: 74px; height: 74px; flex: none; transform: rotate(-4deg); }
+.logo-slot img { width: 100%; height: 100%; object-fit: contain; }
+.title {
+  font-family: "Marker", "Hand", cursive; font-weight: normal; margin: 0; line-height: 1.05;
+  font-size: clamp(30px, 4.6vw, 58px); letter-spacing: .5px; transform: rotate(-1deg);
+}
+.title .red { color: var(--red-pen); }
+.title .scribble { background: linear-gradient(transparent 62%, var(--highlight) 62% 92%, transparent 92%); padding: 0 4px; }
+.subtitle { margin: 4px 0 0 4px; color: var(--pencil); font-size: 21px; }
+.grade {
+  position: absolute; right: 0; top: 0; font-family: "Marker", cursive; color: var(--red-pen); font-size: 34px;
+  border: 3px solid var(--red-pen); border-radius: 50%; width: 92px; height: 92px; display: grid; place-items: center;
+  transform: rotate(12deg); line-height: 1; text-align: center; opacity: .9;
+}
+.grade small { display: block; font-family: "Hand", cursive; font-size: 15px; }
+
+/* ---------- toolbar ---------- */
+.toolbar { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 22px 0 10px; }
+.search {
+  flex: 1 1 280px; display: flex; align-items: center; gap: 8px; background: #fff; border: 2px solid var(--ink);
+  border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; padding: 6px 14px; box-shadow: 3px 3px 0 var(--ink);
+}
+.search input { border: 0; outline: 0; font: inherit; font-size: 22px; width: 100%; background: transparent; color: var(--ink); }
+.btn {
+  background: var(--paper); border: 2px solid var(--ink); padding: 7px 16px; font-size: 20px;
+  border-radius: 15px 225px 15px 255px / 255px 15px 225px 15px; box-shadow: 3px 3px 0 var(--ink); transition: transform .1s;
+}
+.btn:hover { transform: translate(-1px, -2px) rotate(-1deg); }
+.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+.btn.red { background: var(--red-pen); color: #fff; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 20px; }
+.tab {
+  background: var(--sticky); border: 0; padding: 6px 14px 8px; font-size: 19px; box-shadow: 2px 3px 5px rgba(0,0,0,.18);
+  transform: rotate(var(--r, -1deg)); transition: transform .12s;
+}
+.tab:nth-child(3n) { --r: 1.5deg; background: #ffc9de; }
+.tab:nth-child(3n+1) { --r: -1.5deg; background: #c8f1c4; }
+.tab:nth-child(4n) { background: #bfe3ff; }
+.tab:hover { transform: rotate(0) translateY(-3px); }
+.tab.on { outline: 3px solid var(--red-pen); outline-offset: 2px; }
+.tab .n { color: var(--pencil); font-size: 15px; }
+
+.section-title { font-family: "Marker", cursive; font-weight: normal; font-size: 28px; margin: 18px 0 6px; }
+.section-title u { text-decoration: underline wavy var(--red-pen); text-underline-offset: 6px; }
+.count { color: var(--pencil); font-size: 18px; margin-left: 6px; font-family: "Hand", cursive; }
+
+/* ---------- game cards ---------- */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 26px 22px; padding: 10px 0; }
+.card {
+  position: relative; display: block; text-decoration: none; color: var(--ink); background: #fffdf6;
+  padding: 10px 10px 12px; box-shadow: 0 2px 0 #e7e0cc, 2px 6px 14px rgba(0,0,0,.16);
+  transform: rotate(var(--tilt, 0deg)); transition: transform .15s, box-shadow .15s;
+}
+.card:hover { transform: rotate(0) scale(1.05); box-shadow: 0 2px 0 #e7e0cc, 4px 12px 22px rgba(0,0,0,.24); z-index: 2; }
+.card::before { /* tape */
+  content: ""; position: absolute; top: -11px; left: 50%; width: 64px; height: 22px; background: var(--tape);
+  transform: translateX(-50%) rotate(-3deg); box-shadow: 0 1px 2px rgba(0,0,0,.1);
+}
+.thumb {
+  aspect-ratio: 4 / 3; width: 100%; display: grid; place-items: center; overflow: hidden; border: 2px solid var(--ink);
+  border-radius: 6px 12px 5px 14px; background: var(--paper-dark);
+}
+.thumb img { width: 100%; height: 100%; object-fit: cover; }
+.thumb .doodle { font-size: 40px; line-height: 1; text-align: center; padding: 6px; }
+.thumb .doodle span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-family: "Marker", cursive; font-size: 19px; line-height: 1.15; margin-top: 6px; }
+.card .name { margin-top: 8px; font-size: 20px; line-height: 1.1; text-align: center; }
+.card .meta { font-size: 14px; color: var(--pencil); text-align: center; }
+.fav {
+  position: absolute; top: 4px; right: 4px; border: 0; background: rgba(255,255,255,.85); border-radius: 50%;
+  width: 32px; height: 32px; font-size: 18px; line-height: 1; display: grid; place-items: center; z-index: 3;
+}
+.fav.on { color: var(--red-pen); }
+.empty { color: var(--pencil); font-size: 22px; padding: 30px 0; }
+
+.foot { margin-top: 40px; color: var(--pencil); font-size: 17px; text-align: center; }
+
+/* ---------- play page ---------- */
+body.play { overflow: hidden; }
+.play-wrap { position: relative; z-index: 1; height: 100vh; display: flex; flex-direction: column; padding: 10px 14px 14px 96px; }
+.play-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 10px; }
+.play-bar h1 { font-family: "Marker", cursive; font-weight: normal; font-size: 30px; margin: 0 auto 0 6px; transform: rotate(-1deg); }
+.frame-box { position: relative; flex: 1; background: #000; border: 3px solid var(--ink); box-shadow: 5px 5px 0 var(--ink); border-radius: 4px; overflow: hidden; }
+.frame-box iframe { width: 100%; height: 100%; border: 0; display: block; background: #000; }
+.loader {
+  position: absolute; inset: 0; display: grid; place-items: center; background: var(--paper); text-align: center; padding: 20px;
+  background-image: repeating-linear-gradient(var(--paper) 0 31px, var(--line) 31px 32px);
+}
+.loader .msg { font-size: 26px; }
+.bar { width: min(420px, 80vw); height: 26px; border: 2px solid var(--ink); border-radius: 14px 4px 12px 6px; margin: 14px auto; background: #fff; overflow: hidden; }
+.bar > div { height: 100%; width: 0; background: repeating-linear-gradient(45deg, var(--red-pen) 0 10px, #e9675b 10px 20px); transition: width .2s; }
+.loader small { color: var(--pencil); font-size: 17px; }
+
+@media (max-width: 700px) {
+  body { background-image: linear-gradient(var(--background-dim), var(--background-dim)), var(--background-image), repeating-linear-gradient(var(--paper) 0 31px, var(--line) 31px 32px); }
+  body::before { display: none; }
+  .page { padding: 14px 14px 40px; }
+  .play-wrap { padding: 8px; }
+  .grade { display: none; }
+  .top { padding-right: 0; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 20px 14px; }
+}
