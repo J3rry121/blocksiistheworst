@@ -23,12 +23,14 @@
 }
 
 @font-face { font-family: "Hand"; src: url("fonts/patrick-hand.woff2") format("woff2"); font-display: swap; }
-@font-face { font-family: "Marker"; src: url("fonts/permanent-marker.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Barrio"; src: url("fonts/barrio.woff2") format("woff2"); font-display: swap; }
+/* headings use Barrio too (the old "Marker" name points at it) */
+@font-face { font-family: "Marker"; src: url("fonts/barrio.woff2") format("woff2"); font-display: swap; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
 body {
-  font-family: "Hand", "Segoe Print", "Comic Sans MS", cursive;
+  font-family: "Barrio", "Hand", "Segoe Print", "Comic Sans MS", cursive;
   font-size: 20px;
   color: var(--ink);
   background-color: var(--paper);
@@ -248,3 +250,6 @@ body.no-bg { --background-image: none; }
   .side-item .ico { font-size: 22px; }
   .card .name { font-size: 13px; }
 }
+
+/* small helper text stays in the plain handwriting font so it's easy to read */
+.subtitle, .note-card p, .foot, .loader small, .search input, .field, .pick, .card .meta { font-family: "Hand", "Segoe Print", cursive; }
