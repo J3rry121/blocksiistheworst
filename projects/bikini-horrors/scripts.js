@@ -4,7 +4,7 @@
 // Events the player handles itself. Their .hx files in the mod are not loaded.
 const BUILTIN_EVENTS = new Set(['Camera Movement', 'Add Camera Zoom', 'Camera Modulo Change', 'Camera Flash', 'BPM Change', 'Scroll Speed Change', 'Alt Animation Toggle',
   'Play Animation', 'Camera Position', 'Camera Zoom', 'HScript Call', 'Change Character', 'Set Default Cam Zoom', 'CameraSpeed', 'Lyrics', 'Subtitles', 'VideoSprite',
-  'Cinematic Bars', 'Screen Coverer', 'Change HUD Alpha', 'HealthDrain', 'HideGf', 'Camera Bop', 'Time Signature Change']);
+  'Cinematic Bars', 'Screen Coverer', 'Change HUD Alpha', 'HealthDrain', 'HideGf', 'Camera Bop', 'Time Signature Change', 'ChangeStage']);
 // Scripts that only change the window title or do menu work, or that need features a browser can't have.
 const SKIP_SCRIPT = /discord|WindowUtils/i;
 
@@ -30,7 +30,10 @@ async function loadSongScripts(g, track) {
   const dir = 'songs/' + g.song.id + '/scripts/';
   const paths = [...FILES].filter((f) => f.startsWith(dir) && f.endsWith('.hx'));
   const stage = g.chart.stage;
-  if (stage) { const p = findFile('data/stages/' + stage, ['.hx']); if (p) paths.push(p); }
+  const stageOf = new Map(); // script path -> the stage it belongs to
+  if (stage) { const p = findFile('data/stages/' + stage, ['.hx']); if (p) { paths.push(p); stageOf.set(p, stage); } }
+  // Scripts of stages that ChangeStage switches to wait until that stage shows up.
+  for (const n of Object.keys(g.stages || {})) { if (n === stage) continue; const p = findFile('data/stages/' + n, ['.hx']); if (p && !paths.includes(p)) { paths.push(p); stageOf.set(p, n); } }
   const evNames = new Set(g.events.map((e) => e.name));
   for (const n of evNames) { if (BUILTIN_EVENTS.has(n)) continue; const p = findFile('data/events/' + n, ['.hx']); if (p) paths.push(p); }
   for (const t of g.chart.noteTypes || []) { const p = findFile('data/notes/' + t, ['.hx']); if (p) paths.push(p); }
@@ -57,9 +60,10 @@ async function loadSongScripts(g, track) {
       const ast = HScript.parse(s.src, s.path);
       const it = new HScript.Interp((name) => scriptGlobal(g, it, name), (path, name) => resolveScriptClass(g, path, name));
       it.thisObj = g.ps; it.path = s.path; it.shared = g.shared;
+      const sn = stageOf.get(s.path); it.stageRef = sn ? g.stages[sn] : null;
       it.globalSet = (name, v) => scriptGlobalSet(g, name, v);
       shareStatics(ast, it, g);
-      g.scripts.push({ it, ast, path: s.path });
+      g.scripts.push({ it, ast, path: s.path, dormantStage: sn && sn !== stage ? sn : null });
     } catch (e) { reportScriptError(e); }
   }
   for (const s of g.scripts) { try { s.it.run(s.ast); } catch (e) { reportScriptError(new Error(s.path + ': ' + e.message)); } }
@@ -86,10 +90,18 @@ function callScripts(name, ...args) {
   const g = G; if (!g || !g.scripts) return null;
   let last = null;
   for (const s of g.scripts) {
-    if (!s.it.has(name)) continue;
-    try { const r = s.it.call(name, args); if (r !== undefined && r !== null) last = r; } catch (e) { reportScriptError(new Error(s.path + ' ' + name + ': ' + e.message)); }
+    if (s.dormantStage || !s.it.has(name)) continue;
+    try { const r = s.it.call(name, args); if (r !== undefined && r !== null) last = r; } catch (e) { reportScriptError(new Error(s.path + ' ' + name + (G && G.curStep != null ? ' @step ' + G.curStep : '') + ': ' + e.message)); }
   }
   return last;
+}
+// A stage's own script starts once ChangeStage brings that stage in.
+function wakeStageScripts(g, name) {
+  for (const s of g.scripts || []) {
+    if (s.dormantStage !== name) continue;
+    s.dormantStage = null;
+    for (const fn of ['create', 'postCreate']) if (s.it.has(fn)) { try { s.it.call(fn, []); } catch (e) { reportScriptError(new Error(s.path + ' ' + fn + ': ' + e.message)); } }
+  }
 }
 function scriptEvent(name, fields) {
   const e = new ScriptEvent(fields || {});
@@ -108,7 +120,9 @@ function scriptGlobal(g, it, name) {
   if (it.shared && it.shared.has(name)) return it.shared.get(name);
   const ps = g.ps;
   if (name in PS_FIELDS) return ps[name];
+  if (it && it.stageRef && it.stageRef.byName[name]) return it.stageRef.byName[name];
   if (g.stage.byName[name]) return g.stage.byName[name];
+  if (g.firstStage && g.firstStage.byName[name]) return g.firstStage.byName[name];
   if (name in SCRIPT_CLASSES && SCRIPT_CLASSES[name] != null) return SCRIPT_CLASSES[name];
   switch (name) {
     case 'PlayState': return g.psClass;
@@ -116,7 +130,7 @@ function scriptGlobal(g, it, name) {
     case 'trace': return (...a) => console.log('[script]', ...a.map(HScript.str));
     case 'add': return (o) => { if (o != null && !g.members.includes(o)) g.members.push(o); return o; }; // like FlxGroup.add: no-op if already added
     case 'insert': return (i, o) => { if (o == null) return o; g.members = g.members.filter((m) => m !== o); g.members.splice(Math.max(0, Math.min(i, g.members.length)), 0, o); return o; };
-    case 'remove': return (o) => { g.members = g.members.filter((m) => m !== o); return o; };
+    case 'remove': return (o) => { if (g.hudParts && Object.values(g.hudParts).includes(o)) o.visible = false; g.members = g.members.filter((m) => m !== o); return o; };
     case 'members': return g.members;
     case 'window': return appWindow;
     case 'importScript': case 'importAddons': return () => null;
@@ -143,8 +157,9 @@ function buildPlayStateProxy(g) {
   const oppSL = () => g.strumLines.find((s, i) => i !== g.playerLine && !s.isPlayer && s.posKey !== 'girlfriend') || g.strumLines[0];
   const def = {
     camGame: () => g.camGame, camHUD: () => g.camHUD, camOther: () => g.camOther,
-    boyfriend: () => chars('boyfriend') || (playerSL() && playerSL().chars[0]), bf: () => def.boyfriend(), dad: () => chars('dad') || (oppSL() && oppSL().chars[0]),
-    gf: () => chars('girlfriend'), girlfriend: () => chars('girlfriend'),
+    // Like Codename: dad/boyfriend/gf are the first characters of strum lines 0/1/2.
+    boyfriend: () => (g.strumLines[1] && g.strumLines[1].chars[0]) || chars('boyfriend') || null, bf: () => def.boyfriend(), dad: () => (g.strumLines[0] && g.strumLines[0].chars[0]) || chars('dad') || null,
+    gf: () => (g.strumLines[2] && g.strumLines[2].chars[0]) || chars('girlfriend') || null, girlfriend: () => def.gf(),
     strumLines: () => g.strumLineGroup, playerStrums: () => playerSL(), cpuStrums: () => oppSL(), opponentStrums: () => oppSL(),
     curStep: () => g.curStep, curBeat: () => g.curBeat, curMeasure: () => Math.floor(g.curBeat / 4), curStepFloat: () => g.conductor.beat(g.songPos) * 4, curBeatFloat: () => g.conductor.beat(g.songPos),
     health: [() => g.health, (v) => { g.health = Math.max(0, Math.min(2, +v)); }], maxHealth: () => 2,
@@ -203,7 +218,7 @@ function buildScriptApis(g) {
   g.hudStub = new Proxy({ visible: true, alpha: 1, x: 0, y: 0, angle: 0, cameras: null }, { get: (t, k) => (k in t ? t[k] : (typeof k !== 'string' || k.startsWith('__') ? undefined : k === 'scale' || k === 'scrollFactor' || k === 'offset' ? new FlxPoint(1, 1) : () => g.hudStub)), set: (t, k, v) => { t[k] = v; return true; } });
   g.stageApi = {
     getSprite: (n) => g.stage.byName[n] || null, stageXML: { exists: (k) => g.stage.attrs.has(k), get: (k) => g.stage.attrs.get(k) }, get stageSprites() { return new Map(Object.entries(g.stage.byName)); },
-    characterPoses: {}, get zoom() { return g.stage.zoom; }, stagePath: 'data/stages/' + g.chart.stage + '.xml', get name() { return g.chart.stage; },
+    characterPoses: {}, get zoom() { return g.stage.zoom; }, get stagePath() { return 'data/stages/' + (g.stage.name || g.chart.stage) + '.xml'; }, get name() { return g.stage.name || g.chart.stage; },
   };
   // strumLines as a group of StrumLine objects
   g.strumLineGroup = g.strumLines; // arrays already answer .members and .length
@@ -215,7 +230,7 @@ function buildScriptApis(g) {
     Object.defineProperty(sl, 'opponentSide', { get: () => !sl.isPlayer, configurable: true });
     Object.defineProperty(sl, 'length', { get: () => sl.strums.length, configurable: true });
     sl.forEach = (f) => sl.strums.forEach((s) => safeCall(f, s)); sl.forEachAlive = sl.forEach;
-    sl.onHit = signal(sl, 'hitSig'); sl.onMiss = signal(sl, 'missSig');
+    sl.onHit = signal(sl, 'hitSig'); sl.onMiss = signal(sl, 'missSig'); sl.onNoteUpdate = signal(sl, 'noteUpdSig');
     sl.ghostTapping = true;
     sl.vocals = { volume: 1, time: 0, pause() {}, play() {}, stop() {}, resume() {} }; // all voices share one track here
   });

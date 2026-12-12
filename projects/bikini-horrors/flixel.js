@@ -238,8 +238,9 @@ Object.defineProperties(Sprite.prototype, {
   animation: { get() { return this._anim || (this._anim = animController(this)); } },
   frameWidth: { get() { return this.frame ? this.frame.fw : this.baseW; } },
   frameHeight: { get() { return this.frame ? this.frame.fh : this.baseH; } },
-  width: { get() { return this._w != null ? this._w : this.baseW * Math.abs(this.sx); }, set(v) { this._w = v; } },
-  height: { get() { return this._h != null ? this._h : this.baseH * Math.abs(this.sy); }, set(v) { this._h = v; } },
+  // Like Flixel, width/height are the hitbox: the frame size until updateHitbox() applies the scale.
+  width: { get() { return this._w != null ? this._w : this.baseW; }, set(v) { this._w = v; } },
+  height: { get() { return this._h != null ? this._h : this.baseH; }, set(v) { this._h = v; } },
   antialiasing: { get() { return this.smooth; }, set(v) { this.smooth = !!v; } },
   frames: { get() { return this.atlas; }, set(a) { this.setAtlas(a); } },
   graphic: { get() { return this.atlas ? { width: this.atlas.w || (this.atlas.img ? this.atlas.img.width : 0), height: this.atlas.h || (this.atlas.img ? this.atlas.img.height : 0), bitmap: this.atlas.img } : null; } },
@@ -306,7 +307,7 @@ Object.assign(Sprite.prototype, {
   addOffset(name, x = 0, y = 0) { if (this.anims[name]) { this.anims[name].offX = x; this.anims[name].offY = y; } else (this._pendOff || (this._pendOff = {}))[name] = [x, y]; },
   kill() { this.exists = false; this.alive = false; }, revive() { this.exists = true; this.alive = true; },
   destroy() { this.exists = false; this.destroyed = true; },
-  updateHitbox() { this._w = this._h = null; const fw = this.frameWidth, fh = this.frameHeight; this.offX = -0.5 * (fw * this.sx - fw); this.offY = -0.5 * (fh * this.sy - fh); },
+  updateHitbox() { const fw = this.frameWidth, fh = this.frameHeight; this._w = Math.abs(this.sx) * fw; this._h = Math.abs(this.sy) * fh; this.offX = -0.5 * (this._w - fw); this.offY = -0.5 * (this._h - fh); },
   setColorTransform() {}, setFrames(a) { this.setAtlas(a); },
   overlaps() { return false; },
   isOnScreen() { return true; },
@@ -768,7 +769,7 @@ const SCRIPT_CLASSES = {
   Sys: { time: () => Date.now() / 1000, cpuTime: () => performance.now() / 1000, getEnv: () => null, sleep() {} }, Timer: { stamp: () => performance.now() / 1000 },
   FlxAngle: { asRadians: (d) => d * Math.PI / 180, asDegrees: (r) => r * 180 / Math.PI, TO_RAD: Math.PI / 180, TO_DEG: 180 / Math.PI, angleBetween: (a, b, deg) => { const r = Math.atan2(b.y - a.y, b.x - a.x); return deg ? r * 180 / Math.PI : r; } },
   FlxVelocity: { moveTowardsPoint() {} }, FlxObject: FlxSprite, FlxBasic: FlxSprite, FlxStrip: stubClass('FlxStrip'), FlxSkewedSprite: FlxSprite, FlxAnimate: stubClass('FlxAnimate'),
-  HealthIcon: stubClass('HealthIcon'), Alphabet: stubClass('Alphabet'), FlxVideo: { __new: () => videoStub() }, FlxVideoSprite: { __new: () => videoStub() }, VideoHandler: { __new: () => videoStub() }, MP4Handler: { __new: () => videoStub() },
+  HealthIcon: stubClass('HealthIcon'), Alphabet: stubClass('Alphabet'), FlxVideo: { __new: () => videoStub() }, FlxVideoSprite: { __new: (x, y) => (typeof MenuVideo !== 'undefined' ? new MenuVideo(x, y) : videoStub()) }, VideoHandler: { __new: () => videoStub() }, MP4Handler: { __new: () => videoStub() },
   FlxTypeText: { __new: (x, y, w, text, size) => { const t = new FlxText(x, y, w, '', size); t.fullText = text; t.start = (delay = 0.05, force, autoErase, sounds, cb) => { let i = 0; const tm = new FlxTimer().start(delay, () => { i++; t.text = String(t.fullText).slice(0, i); if (i >= t.fullText.length) { tm.cancel(); if (cb) safeCall(cb); } }, 0); }; t.resetText = (s) => { t.fullText = s; t.text = ''; }; t.skip = () => { t.text = t.fullText; }; t.sounds = []; return t; } },
   FlxGradient: { createGradientFlxSprite: (w, h, colors) => { const s = new FlxSprite(); s.makeGraphic(w, h, (colors && colors[colors.length - 1]) || 0xFF000000); return s; } },
   FlxSpriteUtil: { drawRect() {}, drawCircle() {}, fill() {}, screenWrap() {}, flicker(o, dur = 1, interval = 0.04, endVisibility = true) { const t = new FlxTimer().start(interval, (tm) => { o.visible = !o.visible; if (tm.finished) o.visible = endVisibility; }, Math.max(1, Math.round(dur / interval))); } },
@@ -800,7 +801,7 @@ function makeScriptCharacter(x, y, name, isPlayer) {
     const keep = { x: placeholder.x, y: placeholder.y, visible: placeholder.visible, alpha: placeholder.alpha, cameras: placeholder.cameras, scrollX: placeholder.scrollX, scrollY: placeholder.scrollY };
     Object.setPrototypeOf(placeholder, Object.getPrototypeOf(ch));
     for (const k of Object.keys(ch)) if (!(k in keep)) placeholder[k] = ch[k];
-    placeholder.x = keep.x + ch.gx; placeholder.y = keep.y + ch.gy;
+    placeholder.x = keep.x; placeholder.y = keep.y;
     placeholder.dance();
   });
   return placeholder;
