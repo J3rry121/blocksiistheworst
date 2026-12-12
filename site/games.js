@@ -1,5 +1,5 @@
-// Game list for Jerry's Unblocked School Game Website.
-// Regenerate or edit by hand: each game needs id, title, cat, src ("local" or "pack") and url.
+// Game list for Jerry's Unblocked School Game Website. Made by site/tools/make_game_list.py.
+// To add a game by hand, use site/extra-games.js instead (this file gets rebuilt).
 window.GAMES = [
 {
 "id": "pack-1-on-1-soccer",
@@ -1129,7 +1129,7 @@ window.GAMES = [
 {
 "id": "pack-friday-night-funkin",
 "title": "Friday Night Funkin",
-"cat": "Arcade & .io",
+"cat": "Music & FNF",
 "src": "pack",
 "url": "https://raw.githubusercontent.com/J3rry121/Offline-HTML-Games-Pack/master/offline/friday-night-funkin.html",
 "mb": 57.2
@@ -1177,7 +1177,7 @@ window.GAMES = [
 {
 "id": "pack-geometry-dash",
 "title": "Geometry Dash",
-"cat": "Platformer",
+"cat": "Music & FNF",
 "src": "pack",
 "url": "https://raw.githubusercontent.com/J3rry121/Offline-HTML-Games-Pack/master/offline/geometry-dash.html",
 "mb": 12.8
@@ -1185,7 +1185,7 @@ window.GAMES = [
 {
 "id": "pack-geometry-dash-lite",
 "title": "Geometry Dash Lite",
-"cat": "Platformer",
+"cat": "Music & FNF",
 "src": "pack",
 "url": "https://raw.githubusercontent.com/J3rry121/Offline-HTML-Games-Pack/master/offline/geometry-dash-lite.html",
 "mb": 54.0
@@ -1193,7 +1193,7 @@ window.GAMES = [
 {
 "id": "pack-geometry-vibes",
 "title": "Geometry Vibes",
-"cat": "Platformer",
+"cat": "Music & FNF",
 "src": "pack",
 "url": "https://raw.githubusercontent.com/J3rry121/Offline-HTML-Games-Pack/master/offline/geometry-vibes.html",
 "mb": 24.6
@@ -2391,7 +2391,7 @@ window.GAMES = [
 {
 "id": "pack-space-waves",
 "title": "Space Waves",
-"cat": "Arcade & .io",
+"cat": "Music & FNF",
 "src": "pack",
 "url": "https://raw.githubusercontent.com/J3rry121/Offline-HTML-Games-Pack/master/offline/space-waves.html",
 "mb": 14.0
@@ -2415,7 +2415,7 @@ window.GAMES = [
 {
 "id": "pack-sprunki",
 "title": "Sprunki",
-"cat": "Platformer",
+"cat": "Music & FNF",
 "src": "pack",
 "url": "https://raw.githubusercontent.com/J3rry121/Offline-HTML-Games-Pack/master/offline/sprunki.html",
 "mb": 17.3

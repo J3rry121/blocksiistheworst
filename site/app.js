@@ -10,7 +10,7 @@ const SIDEBAR = [
 ];
 
 (function () {
-  const GAMES = window.GAMES || [];
+  const GAMES = [...(window.GAMES || []), ...(window.EXTRA_GAMES || [])].sort((a, b) => a.title.localeCompare(b.title));
   const byId = Object.fromEntries(GAMES.map(g => [g.id, g]));
   const store = {
     get(k, d) { try { const v = JSON.parse(localStorage.getItem('jerry.' + k)); return v === null ? d : v; } catch (e) { return d; } },
@@ -18,7 +18,7 @@ const SIDEBAR = [
   };
   const favs = new Set(store.get('favs', []));
   const saveFavs = () => store.set('favs', [...favs]);
-  const DOODLE = { 'Racing': '🏎️', 'Sports': '⚽', 'Shooting': '🎯', 'Puzzle': '🧩', 'Platformer': '🏃', 'Clicker & Idle': '👆',
+  const DOODLE = { 'Music & FNF': '🎤', 'Racing': '🏎️', 'Sports': '⚽', 'Shooting': '🎯', 'Puzzle': '🧩', 'Platformer': '🏃', 'Clicker & Idle': '👆',
     "Papa's & Sims": '🍔', 'Horror': '👻', 'Minecraft': '⛏️', 'Arcade & .io': '🕹️' };
   const COLORS = ['#fbe7a6', '#f6c9d6', '#cdeed6', '#c9e7f6', '#ffd9b8', '#d9cdf3'];
   const hash = s => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
@@ -65,7 +65,7 @@ const SIDEBAR = [
     const art = g.img
       ? `<img loading="lazy" src="${esc(g.img)}" alt="">`
       : `<div class="doodle" style="background-color:${COLORS[h % COLORS.length]}"><i>${DOODLE[g.cat] || '🎮'}</i></div>`;
-    const meta = g.src === 'pack' ? `${g.cat} · ${g.mb} MB` : g.cat;
+    const meta = g.src === 'pack' ? `${g.cat} · ${g.mb} MB` : g.src === 'embed' ? `${g.cat} · web port` : g.cat;
     return `<a class="card" href="${playUrl(g)}" title="${esc(g.title)} (${esc(meta)})">
       ${art}
       <button class="fav ${favs.has(g.id) ? 'on' : ''}" data-id="${esc(g.id)}" title="Favorite">${favs.has(g.id) ? '★' : '☆'}</button>
@@ -106,6 +106,14 @@ const SIDEBAR = [
 
     // ---- home view
     banner();
+    const goty = byId[window.GAME_OF_THE_YEAR];
+    if (goty) {
+      $('goty').hidden = false;
+      $('gotyLink').href = playUrl(goty);
+      $('gotyTitle').textContent = goty.title;
+      $('gotyCat').textContent = goty.cat + (goty.src === 'embed' ? ' · web port' : '');
+      if (goty.img) $('gotyImg').src = goty.img; else $('gotyImg').remove();
+    }
     $('gameCount').textContent = GAMES.length;
     $('homeRandom').onclick = () => location.href = playUrl(randomGame());
     let picks = [];
@@ -206,7 +214,15 @@ const SIDEBAR = [
     let src = null;
     $('reload').onclick = () => { if (src) { frame.src = 'about:blank'; setTimeout(() => frame.src = src, 30); } };
 
-    if (g.src === 'local') {
+    if (g.src === 'local' || g.src === 'embed') {
+      if (g.src === 'embed') {
+        // games hosted on another website: add an "open in new tab" button in case that site blocks being shown here
+        const a = document.createElement('a');
+        a.className = 'btn'; a.href = g.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = '↗ New tab';
+        $('full').before(a);
+        $('msg').textContent = 'Loading ' + g.title + '…';
+        $('small').textContent = 'This one comes from another website. If it stays blank, use the New tab button.';
+      }
       src = g.url; frame.src = src; frame.onload = () => { const l = $('loader'); if (l) l.remove(); }; return;
     }
     // Games from the Offline-HTML-Games-Pack repo are single big HTML files.

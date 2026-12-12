@@ -1,6 +1,6 @@
 import os, re, json, sys
-SITE = '/home/user/blocksiistheworst'
-PACK = '/home/user/Offline-HTML-Games-Pack/offline'
+SITE = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+PACK = sys.argv[1] if len(sys.argv) > 1 else os.path.join(SITE, '..', 'Offline-HTML-Games-Pack', 'offline')
 RAW = 'https://raw.githubusercontent.com/J3rry121/Offline-HTML-Games-Pack/master/offline/'
 
 SPECIAL = {
@@ -27,6 +27,7 @@ def title(slug):
     return ' '.join(out)
 
 CATS = [
+ ('Music & FNF', r'funkin|fnf|sprunki|geometry-dash|space-waves|geometry-vibes'),
  ('Minecraft', r'minecraft|^1\.|alpha_|beta_|indev|craftmine|eagler'),
  ("Papa's & Sims", r'papas|bitlife|pou|monkey-mart|sandbox|melon|tiny-fishing|jacksmith|openttd|townscaper|sand-game|little-alchemy'),
  ('Horror', r'fnaf|granny|backrooms|baldi|bad-parenting'),
@@ -74,7 +75,7 @@ for f in sorted(os.listdir(PACK), key=str.lower):
 games.sort(key=lambda g:g['title'].lower())
 os.makedirs(os.path.join(SITE,'site'),exist_ok=True)
 with open(os.path.join(SITE,'site/games.js'),'w') as fh:
-    fh.write('// Game list for Jerry\'s Unblocked School Game Website.\n// Regenerate or edit by hand: each game needs id, title, cat, src ("local" or "pack") and url.\n')
+    fh.write('// Game list for Jerry\'s Unblocked School Game Website. Made by site/tools/make_game_list.py.\n// To add a game by hand, use site/extra-games.js instead (this file gets rebuilt).\n')
     fh.write('window.GAMES = '+json.dumps(games,indent=0,ensure_ascii=False)+';\n')
 from collections import Counter
 print(len(games), Counter(g['cat'] for g in games))
