@@ -201,7 +201,8 @@ const HScript = (() => {
         params.push({ name: pn, def, opt }); if (!eat(',')) break;
       }
       expect(')'); maybeType();
-      const body = is('{') ? block() : { k: 'return', v: expr() };
+      // "function f() for (...) {...}" is a loop body, not an array comprehension.
+      const body = is('{') ? block() : (is('for') || is('while') || is('do')) ? { k: 'block', body: [statement()] } : { k: 'return', v: expr() };
       return { k: 'fn', name, params, body };
     }
     function looksLikeObject() {
@@ -705,7 +706,8 @@ const HScript = (() => {
       if (s.k === 'for') { for (const v of iter(this.eval(s.it, sc))) { const inner = new Scope(sc); inner.vars.set(s.v, v); this.compExec(s.body, inner, out); } }
       else if (s.k === 'if') { if (truthy(this.eval(s.c, sc))) this.compExec(s.a, sc, out); else if (s.b) this.compExec(s.b, sc, out); }
       else if (s.k === 'expr') out.push(this.eval(s.e, sc));
-      else if (s.k === 'block') for (const x of s.body) this.compExec(x, sc, out);
+      else if (s.k === 'block') { const inner = new Scope(sc); s.body.forEach((x, i) => { if (i === s.body.length - 1 || x.k === 'for' || x.k === 'if') this.compExec(x, inner, out); else this.exec(x, inner); }); }
+      else this.exec(s, sc);
     }
   }
   function fieldPath(e) { const parts = []; let x = e; while (x.k === 'field') { parts.unshift(x.name); x = x.o; } if (x.k !== 'id') return null; parts.unshift(x.name); return parts.join('.'); }

@@ -277,7 +277,6 @@ async function loadCharacter(name, isPlayer) {
     const indices = ind ? ind.split(',').flatMap((s) => { const m = s.trim().split('..').map(Number); return m.length === 2 ? Array.from({ length: m[1] - m[0] + 1 }, (_, i) => m[0] + i) : [m[0]]; }) : null;
     ch.addAnim(n, a.getAttribute('anim') || '', num(a, 'fps', 24), bool(a, 'loop'), num(a, 'x') * (swap ? -1 : 1), num(a, 'y'), indices);
   }
-  ch.updateHitbox();
   ch.danceLR = ch.has('danceLeft') && ch.has('danceRight');
   ch.danced = false; ch.singTimer = 0; ch.altSing = false; ch.altIdle = false; ch.lockAnim = 0;
   ch.dance = function () {
@@ -292,20 +291,34 @@ async function loadCharacter(name, isPlayer) {
     for (const n of names) if (this.play(n)) break;
     this.singTimer = this.holdTime;
   };
-  ch.midpoint = function () { return { x: this.x - this.offX + this.width / 2, y: this.y - this.offY + this.height / 2 }; };
+  // Like Codename: the xml x/y is a draw offset (not part of x/y), the hitbox comes from the xml scale only,
+  // and a scaled character still scales around its centre (playAnim resets the offset every time).
+  ch.swapped = swap; ch.xmlPlayer = xmlPlayer;
+  ch.globalOffsets = function () { this.offX = this.swapped ? this.gx : -this.gx; this.offY = -this.gy; };
+  // Codename decides isPlayer from the stage position's flip; redo the player-side mirroring if it changed.
+  ch.setPlayer = function (p) {
+    if (p === this.isPlayer) return;
+    const a = this.anims, out = {};
+    for (const k of Object.keys(a)) { const n = k.replace(/LEFT/, '\0').replace(/RIGHT/, 'LEFT').replace('\0', 'RIGHT'); out[n] = a[k]; a[k].offX = -a[k].offX; }
+    this.anims = out; this.isPlayer = p; this.swapped = p !== this.xmlPlayer; this.flipX = !this.flipX; this.globalOffsets();
+    this.anim = null; this.dance();
+  };
+  ch.updateHitbox = function () { this._w = Math.abs(this.sx) * this.baseW; this._h = Math.abs(this.sy) * this.baseH; this.globalOffsets(); };
+  ch.midpoint = function () { return { x: this.x + this.width / 2, y: this.y + this.height / 2 }; };
   ch.camPos = function () {
     const m = this.midpoint();
-    return { x: m.x + (this.isPlayer ? -100 : 150) + this.camX + (this.stageCamX || 0), y: m.y - 100 + this.camY + (this.stageCamY || 0) };
+    return { x: m.x + (this.isPlayer ? -100 : 150) + this.gx + this.camX + (this.stageCamX || 0), y: m.y - 100 + this.gy + this.camY + (this.stageCamY || 0) };
   };
-  ch.place = function (pos) {
+  ch.place = function (pos, idx = 0) {
     this.pos = pos;
-    this.x = pos.x + this.gx; this.y = pos.y + this.gy;
+    if (pos.flip !== undefined) this.setPlayer(!!pos.flip);
+    this.x = pos.x + idx * (pos.spacingX == null ? 20 : pos.spacingX); this.y = pos.y + idx * (pos.spacingY || 0);
     this.scrollX = pos.scrollX; this.scrollY = pos.scrollY;
     this.stageCamX = pos.camX; this.stageCamY = pos.camY;
-    if (pos.scale !== 1) { this.sx *= pos.scale; this.sy *= pos.scale; this.updateHitbox(); }
-    if (pos.flip) this.flipX = !this.flipX;
+    if (pos.scale !== 1) { this.sx *= pos.scale; this.sy *= pos.scale; } // Codename doesn't update the hitbox here
     this.alpha = pos.alpha;
   };
+  ch.updateHitbox();
   ch.dance();
   return ch;
 }
@@ -320,12 +333,12 @@ async function loadIcon(name) {
 // ---------------------------------------------------------------- stage
 const DEFAULT_POS = { dad: [100, 100], boyfriend: [770, 100], girlfriend: [400, 130] };
 async function loadStage(name) {
-  const st = { zoom: 1.05, items: [], pos: {}, camStart: null, byName: {}, attrs: new Map(), folder: '' };
+  const st = { name, zoom: 1.05, hasZoom: false, items: [], pos: {}, camStart: null, byName: {}, attrs: new Map(), folder: '' };
   const p = name && findFile('data/stages/' + name, ['.xml']);
   const xml = p && parseXML(await fetchText(p)).documentElement;
-  for (const k in DEFAULT_POS) st.pos[k] = { x: DEFAULT_POS[k][0], y: DEFAULT_POS[k][1], scrollX: 1, scrollY: 1, camX: 0, camY: 0, scale: 1, flip: false, alpha: 1, order: 0 };
+  for (const k in DEFAULT_POS) st.pos[k] = { x: DEFAULT_POS[k][0], y: DEFAULT_POS[k][1], scrollX: k === 'girlfriend' ? 0.95 : 1, scrollY: k === 'girlfriend' ? 0.95 : 1, camX: 0, camY: 0, scale: 1, flip: k === 'boyfriend', alpha: 1, order: 0, spacingX: 20, spacingY: 0 };
   if (!xml) { st.charOrder = ['girlfriend', 'dad', 'boyfriend']; return st; }
-  st.zoom = num(xml, 'zoom', 1.05);
+  st.zoom = num(xml, 'zoom', 1.05); st.hasZoom = xml.hasAttribute('zoom');
   for (const a of xml.attributes) st.attrs.set(a.name, a.value);
   if (xml.hasAttribute('startCamPosX')) st.camStart = { x: num(xml, 'startCamPosX'), y: num(xml, 'startCamPosY') };
   let folder = xml.getAttribute('folder') || '';
@@ -353,7 +366,8 @@ async function loadStage(name) {
         const d = DEFAULT_POS[key] || [0, 0];
         const sc = num(n, 'scroll', 1);
         st.pos[key] = { x: num(n, 'x', d[0]), y: num(n, 'y', d[1]), scrollX: num(n, 'scrollx', sc), scrollY: num(n, 'scrolly', sc),
-          camX: num(n, 'camxoffset'), camY: num(n, 'camyoffset'), scale: num(n, 'scale', 1), flip: bool(n, 'flip') || bool(n, 'flipX'), alpha: num(n, 'alpha', 1) };
+          camX: num(n, 'camxoffset'), camY: num(n, 'camyoffset'), scale: num(n, 'scale', 1), alpha: num(n, 'alpha', 1),
+          flip: n.hasAttribute('flip') || n.hasAttribute('flipX') ? bool(n, 'flip') || bool(n, 'flipX') : key === 'boyfriend', spacingX: num(n, 'spacingx', 20), spacingY: num(n, 'spacingy', 0) };
         st.items.push({ kind: 'chars', key });
         st.charOrder.push(key);
       } else if (tag === 'group' || tag === 'high-memory' || tag === 'low-memory') walk(n);
@@ -408,7 +422,7 @@ let lastFrame = performance.now(), fpsCount = 0, fpsAt = 0;
 
 // The game is split into several files. If the browser kept an old index.html from its cache, the newer
 // files it needs may be missing: load them here so a stale page still works.
-const VERSION = '14';
+const VERSION = '15';
 // index.html carries its own version. If it is older than this script, the browser served a cached page:
 // reload it once under a fresh address so the new page (and its buttons) arrive.
 function reloadIfStale() {
@@ -548,7 +562,8 @@ async function startSong(song, diff) {
   const extra = FILES.has(dir + 'events.json') ? await fetchJSON(dir + 'events.json') : null;
   let events = (chart.events || []).concat((extra && extra.events) || []);
   if (FILES.has(dir + 'charts/events.json')) { const e2 = await fetchJSON(dir + 'charts/events.json'); if (e2 && e2.events) events = events.concat(e2.events); }
-  events.sort((a, b) => a.time - b.time);
+  // A stage switch goes before the character swaps at the same moment, so the new characters land on the new stage.
+  events.sort((a, b) => a.time - b.time || (b.name === 'ChangeStage') - (a.name === 'ChangeStage'));
 
   // Count what needs loading, so the bar moves.
   let done = 0, total = 1;
@@ -571,11 +586,15 @@ async function startSong(song, diff) {
 
   // Stage, characters (including ones swapped in later), note skin, HUD bits, audio.
   const stageP = track(loadStage(chart.stage));
+  // Stages that the mod's ChangeStage event switches to later in the song.
+  const extraStageNames = [...new Set(events.filter((e) => e.name === 'ChangeStage').map((e) => String((e.params || [])[0] || '')))].filter((n) => n && n !== chart.stage);
+  const extraStagesP = Promise.all(extraStageNames.map((n) => track(loadStage(n)).then((st) => [n, st]).catch(() => null)));
   const charJobs = [];
   chart.strumLines.forEach((sl, i) => {
     const isPlayer = sl.type === 1 || sl.position === 'boyfriend';
     g.strumLines[i] = { data: sl, isPlayer, chars: [] };
-    for (const c of sl.characters || []) charJobs.push(track(loadCharacter(c, isPlayer)).then((ch) => { g.strumLines[i].chars.push(ch); }));
+    // Keep the chart's order (scripts use characters[0], characters[1]...), whichever finishes loading first.
+    (sl.characters || []).forEach((c, k) => charJobs.push(track(loadCharacter(c, isPlayer)).then((ch) => { g.strumLines[i].chars[k] = ch; })));
   });
   const swaps = new Set();
   for (const e of events) if (e.name === 'Change Character') swaps.add(e.params[0] + '|' + e.params[1]);
@@ -599,6 +618,8 @@ async function startSong(song, diff) {
 
   const [stage] = await Promise.all([stageP, ...charJobs]);
   g.stage = stage;
+  g.stages = Object.fromEntries((await extraStagesP).filter(Boolean)); g.stages[chart.stage] = stage; g.firstStage = stage;
+  for (const sl of g.strumLines) sl.chars = sl.chars.filter(Boolean);
   g.skin = await skinP;
   g.ratingImgs = Object.fromEntries((await ratingP).filter(Boolean));
   g.countImgs = await countP;
@@ -610,9 +631,12 @@ async function startSong(song, diff) {
     const key = sl.data.position || (sl.isPlayer ? 'boyfriend' : 'dad');
     const pos = stage.pos[key] || stage.pos[sl.isPlayer ? 'boyfriend' : 'dad'];
     sl.posKey = stage.pos[key] ? key : (sl.isPlayer ? 'boyfriend' : 'dad');
-    sl.chars.forEach((ch) => ch.place(pos));
+    sl.chars.forEach((ch, k) => { ch.posKey = stage.pos[ch.name] ? ch.name : sl.posKey; ch.place(stage.pos[ch.posKey], k); });
   });
-  for (const k in g.charCache) { const [i] = k.split('|'); const sl = g.strumLines[+i]; if (sl) g.charCache[k].place(stage.pos[sl.posKey]); }
+  for (const k in g.charCache) {
+    const [i] = k.split('|'); const sl = g.strumLines[+i]; if (!sl) continue;
+    const ch = g.charCache[k]; ch.posKey = stage.pos[ch.name] ? ch.name : sl.posKey; ch.place(stage.pos[ch.posKey]); ch.ownPos = !!stage.pos[ch.name];
+  }
   g.icons = {};
   for (const sl of g.strumLines) for (const ch of sl.chars) g.icons[ch.icon] = await loadIcon(ch.icon);
   for (const k in g.charCache) g.icons[g.charCache[k].icon] = await loadIcon(g.charCache[k].icon);
@@ -623,7 +647,7 @@ async function startSong(song, diff) {
   // Everything drawn, in order: stage sprites and characters (camGame), then the HUD (camHUD).
   g.members = [];
   for (const it of stage.items) {
-    if (it.kind === 'chars') { for (const sl of g.strumLines) if (sl.posKey === it.key) for (const ch of sl.chars) g.members.push(ch); }
+    if (it.kind === 'chars') { for (const sl of g.strumLines) for (const ch of sl.chars) if (ch.posKey === it.key) g.members.push(ch); }
     else if (it.obj) g.members.push(it.obj);
   }
   g.hudLayer = { cameras: [g.camHUD], visible: true, exists: true, isHud: true, update() {}, draw: () => drawHudLayer(g) };
@@ -657,6 +681,7 @@ function makeNote(n, keys, g, sl) {
     isSustainNote: { value: false }, mustPress: { get() { return !sl.cpu; } }, wasGoodHit: { get() { return this.hit; } }, tooLate: { get() { return this.missed; } },
     strumLine: { get() { return sl; } }, strumID: { get() { return this.lane; } }, canBeHit: { get() { return Math.abs(this.time - g.songPos) < HIT_WINDOW; } },
   });
+  note.extra = new Map();
   note.scale = new FlxPoint(1, 1); note.offset = new FlxPoint(); note.angle = 0; note.x = 0; note.y = 0; note.cameras = null; note.color = 0xFFFFFFFF;
   return note;
 }
@@ -711,7 +736,7 @@ function stopAudio() { for (const s of srcNodes) { try { s.onended = null; s.sto
 function songTime() { return (AC.currentTime - G.audioStart) * 1000 - (opts.offset || 0); }
 function stopSong() {
   if (G && G.scripts) { callScripts('destroy'); }
-  stopAudio(); tweens = []; resetFlx(); G = null; hideVideo(); $('touch').classList.add('hidden');
+  stopAudio(); tweens = []; resetFlx(); G = null; hideVideo(); if (typeof stopMenuVideos === 'function') stopMenuVideos(); $('touch').classList.add('hidden');
 }
 
 function pauseGame() {
@@ -719,12 +744,16 @@ function pauseGame() {
   G.state = 'paused'; G.pausedAt = songTime(); stopAudio();
   $('pause').classList.remove('hidden');
   const v = $('video'); if (!v.paused) { v.pause(); G.videoPaused = true; }
+  G.pausedSprites = typeof MENU_VIDEOS !== 'undefined' ? [...MENU_VIDEOS].filter((m) => m.el && !m.el.paused) : [];
+  for (const m of G.pausedSprites) m.el.pause();
 }
 function resumeGame() {
   if (!G || G.state !== 'paused') return;
   $('pause').classList.add('hidden');
   startAudio(G.pausedAt + (opts.offset || 0)); G.state = 'playing';
   if (G.videoPaused) { $('video').play(); G.videoPaused = false; }
+  for (const m of G.pausedSprites || []) if (m.el) m.el.play().catch(() => {});
+  G.pausedSprites = null;
 }
 function backToMenu() {
   if (MENU.mode === 'mod') { for (const id of ['pause', 'over']) $(id).classList.add('hidden'); stopSong(); goState('VersionHandler'); } else showMenu();
@@ -858,7 +887,8 @@ function missNote(g, sl, n, fromHold) {
 // ---------------------------------------------------------------- events
 function strumChars(g, i) { const sl = g.strumLines[+i]; return sl ? sl.chars : []; }
 function focusStrumLine(g, i) {
-  const chars = strumChars(g, i).filter((c) => c.camPos); if (!chars.length) return;
+  g.camTarget = +i;
+  const chars = strumChars(g, i).filter((c) => c.camPos && c.visible !== false); if (!chars.length) return;
   let x = 0, y = 0; for (const c of chars) { const p = c.camPos(); x += p.x; y += p.y; }
   const pos = new FlxPoint(x / chars.length, y / chars.length);
   const e = g.scripts ? scriptEvent('onCameraMove', { position: pos, strumLine: g.strumLines[+i], strumLineID: +i }) : null;
@@ -867,6 +897,26 @@ function focusStrumLine(g, i) {
   g.camLock = null;
 }
 const camOf = (g, name) => (name === 'camHUD' ? g.camHUD : g.camGame);
+// Like the mod's ChangeStage event: swap the stage sprites, put the characters on top of the new stage,
+// move dad/boyfriend/girlfriend to its positions and use its zoom.
+function changeStage(g, name) {
+  const st = g.stages && g.stages[name]; if (!st || st === g.stage) return;
+  const old = new Set(g.stage.items.map((it) => it.obj).filter(Boolean));
+  const chars = []; for (const sl of g.strumLines) for (const c of sl.chars) if (!chars.includes(c)) chars.push(c);
+  g.members = g.members.filter((m) => !old.has(m) && !chars.includes(m));
+  let at = g.members.indexOf(g.hudLayer); if (at < 0) at = g.members.length;
+  g.members.splice(at, 0, ...st.items.map((it) => it.obj).filter(Boolean), ...chars);
+  g.stage = st;
+  const move = (sl, key) => {
+    const ch = sl && sl.chars[0], pos = st.pos[key]; if (!ch || !pos) return;
+    ch.x = pos.x; ch.y = pos.y; ch.scrollX = ch.scrollY = 1;
+    ch.stageCamX = (ch.stageCamX || 0) + pos.camX; ch.stageCamY = (ch.stageCamY || 0) + pos.camY;
+  };
+  move(g.strumLines[0], 'dad'); move(g.strumLines[1], 'boyfriend'); move(g.strumLines[2], 'girlfriend');
+  if (st.hasZoom) g.camGame.defaultZoom = st.zoom;
+  if (typeof wakeStageScripts === 'function') wakeStageScripts(g, name);
+}
+
 function steps(g, n) { return (+n || 0) * g.conductor.crochet(g.songPos) / 4; }
 
 function runEvent(g, e) {
@@ -877,7 +927,7 @@ function runEvent(g, e) {
   }
   switch (e.name) {
     case 'HScript Call': callScripts(String(p[0]), ...String(p[1] == null ? '' : p[1]).split(',').filter((x) => x !== '')); break;
-    case 'Camera Movement': if (!g.camLock) focusStrumLine(g, p[0]); break;
+    case 'Camera Movement': g.camTarget = +p[0]; if (!g.camLock) focusStrumLine(g, p[0]); break;
     case 'Camera Position':
       if (p[6] === true || p[6] === 'true') { g.camLock = null; break; }
       g.camGame.followPt = { x: +p[0], y: +p[1] }; g.camLock = true;
@@ -901,20 +951,28 @@ function runEvent(g, e) {
       const sl = g.strumLines[+p[0]]; const ch = g.charCache[p[0] + '|' + p[1]];
       if (sl && ch && !sl.chars.includes(ch)) {
         const old = sl.chars[0]; const idx = old ? g.members.indexOf(old) : -1;
-        g.members = g.members.filter((m) => !sl.chars.includes(m));
+        g.members = g.members.filter((m) => m !== old && m !== ch);
         if (idx >= 0) g.members.splice(Math.min(idx, g.members.length), 0, ch); else g.members.splice(Math.max(0, g.members.indexOf(g.hudLayer)), 0, ch);
-        ch.dance(); sl.chars = [ch];
+        if (old && !ch.ownPos) { ch.x = old.x; ch.y = old.y; }
+        ch.visible = true; ch.dance();
+        if (old) sl.chars[0] = ch; else sl.chars.push(ch);
       }
       break;
     }
+    case 'ChangeStage': changeStage(g, String(p[0])); break;
     case 'BPM Change': break; // handled up front by the conductor
     case 'Scroll Speed Change':
       if (p[0] === true || p[0] === 'true') tween(g, 'speed', +p[1], steps(g, p[2]), ease(p[3], p[4])); else g.speed = +p[1];
       break;
     case 'Alt Animation Toggle': for (const ch of strumChars(g, p[2])) { ch.altSing = p[0] === true || p[0] === 'true'; ch.altIdle = p[1] === true || p[1] === 'true'; } break;
-    case 'Change HUD Alpha':
-      if (p[0] === true || p[0] === 'true') tween(g.camHUD, 'alpha', +p[1], steps(g, p[2]), ease(p[3], p[4])); else g.camHUD.alpha = +p[1];
+    case 'Change HUD Alpha': { // like the mod's event: the health bar, icons, texts, strums and notes (not the whole HUD camera)
+      const a = +p[1], tw = p[0] === true || p[0] === 'true', d = steps(g, p[2]), e = ease(p[3], p[4]);
+      const objs = ['healthBar', 'healthBarBG', 'iconP1', 'iconP2', 'scoreTxt', 'accuracyTxt', 'missesTxt'].map((n) => g.hudPart(n));
+      for (const sl of [g.strumLines[0], g.strumLines[1]]) if (sl) objs.push(...sl.strums);
+      for (const sl of g.strumLines) objs.push(...sl.notes);
+      for (const o of objs) if (tw) tween(o, 'alpha', a, d, e); else o.alpha = a;
       break;
+    }
     case 'Cinematic Bars':
       if (p[0] === true || p[0] === 'true') tween(g.bars, 'size', +p[1], steps(g, p[2]), ease(p[3], p[4])); else g.bars.size = +p[1];
       break;
@@ -1077,6 +1135,12 @@ function update(g, dt) {
   // Notes.
   const crochet = g.conductor.crochet(t);
   for (const sl of g.strumLines) {
+    if (sl.onNoteUpdate && sl.onNoteUpdate.list.length) { // strumLine.onNoteUpdate: every note on its way in
+      for (let i = sl.nextNote; i < sl.notes.length; i++) {
+        const n = sl.notes[i]; if (n.time > t + 1500) break;
+        if (!n.hit && !n.missed) sl.onNoteUpdate.dispatch(scriptEvent('onNoteUpdate', { note: n, strumLine: sl }));
+      }
+    }
     for (let i = sl.nextNote; i < sl.notes.length; i++) {
       const n = sl.notes[i];
       if (n.time > t + 50) break;
@@ -1122,7 +1186,8 @@ function update(g, dt) {
   }
   if (g.health <= 0) { if (opts.nofail) g.health = 0.001; else endSong(false); }
 
-  // Cameras.
+  // Cameras. Like Codename, the followed strum line's characters are re-read every frame (they move, change, swap).
+  if (!g.camLock && g.camTarget != null) focusStrumLine(g, g.camTarget);
   const cam = g.camGame;
   if (cam.target) {
     const lerp = Math.max(0, Math.min(1, +cam.followLerp || 0.04));
@@ -1292,9 +1357,18 @@ function drawHealth(g) {
   };
   ctx.globalAlpha = base * part('iconP2'); if (ctx.globalAlpha > 0) icon(oc, false, frac > 0.8);
   ctx.globalAlpha = base * part('iconP1'); if (ctx.globalAlpha > 0) icon(pc, true, frac < 0.2);
+  const acc = g.hits + g.misses ? (g.accSum / (g.hits + g.misses) * 100).toFixed(2) + '%' : '?';
+  const hp = g.hudParts || {}, moved = ['scoreTxt', 'missesTxt', 'accuracyTxt'].some((n) => hp[n] && (hp[n].x || hp[n].y));
+  if (moved) { // a script placed the three texts itself (like Codename's separate score/misses/accuracy texts)
+    ctx.font = `700 17px ${UI_FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.fillStyle = '#fff';
+    for (const [n, t] of [['scoreTxt', 'Score: ' + g.score], ['missesTxt', 'Misses: ' + g.misses], ['accuracyTxt', 'Accuracy: ' + acc]]) {
+      ctx.globalAlpha = base * part(n); if (ctx.globalAlpha <= 0) continue;
+      const o = hp[n] || { x: 0, y: 0 }; ctx.strokeText(t, o.x, o.y); ctx.fillText(t, o.x, o.y);
+    }
+    ctx.textBaseline = 'alphabetic'; ctx.globalAlpha = base; return;
+  }
   ctx.globalAlpha = base * Math.max(part('scoreTxt'), part('missesTxt'), part('accuracyTxt'));
   if (ctx.globalAlpha <= 0) { ctx.globalAlpha = base; return; }
-  const acc = g.hits + g.misses ? (g.accSum / (g.hits + g.misses) * 100).toFixed(2) + '%' : '?';
   ctx.font = `700 19px ${UI_FONT}`; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.fillStyle = '#fff';
   const txt = `Score: ${g.score} | Misses: ${g.misses} | Accuracy: ${acc}${opts.bot ? ' | BOTPLAY' : ''}`;
   ctx.strokeText(txt, W / 2, y + 50); ctx.fillText(txt, W / 2, y + 50);
