@@ -321,3 +321,36 @@ body.no-bg { --background-image: none; }
   .p-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sidebar .side-item { width: 64px; font-size: 13px; }
 }
+
+/* ---------- passwords / lock screen ---------- */
+.lock-screen { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px;
+  background: rgba(38,43,82,.92) url("assets/hero-1-chalkboard.jpg") center / cover; background-blend-mode: multiply; }
+.lock-card { width: min(380px, 92vw); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; transform: rotate(-1deg); }
+.lock-card h3 { font-size: 30px; margin-top: 8px; }
+.lock-card .field { width: 100%; text-align: center; font-size: 22px; padding: 6px; }
+.lock-card .pe-actions { justify-content: center; }
+.pe-top { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+.pe-photo p { margin: 8px 0 0; }
+.pe-upload-btn { display: inline-block; cursor: pointer; }
+.pe-pw { margin-top: 14px; padding-top: 6px; border-top: 2px dashed var(--line); }
+.pe-note { font-size: 16px !important; }
+.note-card .row .pe-grid { gap: 6px; }
+#accentPick .pe-col { width: 30px; height: 30px; }
+
+/* ---------- less motion ---------- */
+html.calm *, html.calm *::before, html.calm *::after { transition: none !important; animation: none !important; }
+html.calm .card, html.calm .card:hover, html.calm .note-card, html.calm .hero, html.calm .hero-label, html.calm .goty-card, html.calm .tab.on::after,
+html.calm .side-item.on, html.calm .page-title, html.calm .goty-ribbon { transform: none !important; }
+
+/* ---------- chalkboard (dark) theme: white paper cut-outs on a dark board ---------- */
+html.chalk { --paper: #23284d; --line: rgba(255,255,255,.07); --pencil: #c9cce6; --background-dim: rgba(24,27,56,.9); }
+html.chalk body { color: #f1f2ff; }
+html.chalk .section-title, html.chalk .page-title, html.chalk .hello, html.chalk .tab, html.chalk .foot, html.chalk .link-btn { color: #f1f2ff; }
+html.chalk .tab.on, html.chalk .tab:hover { color: var(--red-pen); }
+html.chalk .note-card, html.chalk .goty-card, html.chalk .p-stats div { color: #262b52; }
+html.chalk .note-card p, html.chalk .p-stats span { color: #4a4a4a; }
+html.chalk .p-stats div { background: #f7f5ee; }
+html.chalk .goty-info, html.chalk .note-card .field { color: #262b52; }
+html.chalk .btn { background: #f7f5ee; color: #262b52; }
+html.chalk .btn.red { background: var(--red-pen); color: #fff; }
+.note-card p.pe-err, .lock-card p.pe-err { color: var(--red-pen); font-weight: bold; }

@@ -60,7 +60,7 @@
         <h2 class="section-title"><u>Your favorites</u></h2>
         <div class="grid" id="homeFavs"></div>
       </div>
-      <h2 class="section-title"><u>Today's picks</u> <button class="link-btn" id="reshuffle">shuffle ↻</button></h2>
+      <h2 class="section-title" id="picksTitle"><u>Today's picks</u> <button class="link-btn" id="reshuffle">shuffle ↻</button></h2>
       <div class="grid" id="homePicks"></div>
     </section>
 
@@ -101,7 +101,12 @@
             <option value="drive">Google Drive</option>
             <option value="canvas">Canvas</option>
             <option value="khan">Khan Academy</option>
+            <option value="custom">Custom…</option>
           </select>
+          <div id="cloakCustom" hidden>
+            <label class="row">Tab name <input class="field" id="cloakTitle" maxlength="60" placeholder="e.g. Math Homework"></label>
+            <label class="row">Icon link <input class="field" id="cloakIcon" type="url" placeholder="https://.../favicon.ico"></label>
+          </div>
         </div>
         <div class="note-card">
           <h3>about:blank</h3>
@@ -121,12 +126,28 @@
           <label class="row">Projects per row <select class="pick" id="colsSetting"><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select></label>
           <label class="row"><input type="checkbox" id="bgOn"> Show background picture</label>
           <label class="row"><input type="checkbox" id="slideOn"> Rotate banner pictures</label>
+          <label class="row">Theme <select class="pick" id="theme"><option value="paper">📄 Notebook paper</option><option value="chalk">🖍️ Chalkboard (dark)</option></select></label>
+          <div class="row">Pen color <span class="pe-grid" id="accentPick"></span></div>
+          <label class="row"><input type="checkbox" id="reduceMotion"> Less motion (no tilting or sliding)</label>
+        </div>
+        <div class="note-card">
+          <h3>Home page</h3>
+          <label class="row"><input type="checkbox" id="showGoty"> Show Project of the Year</label>
+          <label class="row"><input type="checkbox" id="showPicks"> Show Today's picks</label>
+        </div>
+        <div class="note-card">
+          <h3>Privacy</h3>
+          <label class="row"><input type="checkbox" id="newTab"> Open projects in a new tab</label>
+          <label class="row"><input type="checkbox" id="privateMode"> Private mode (don't save recents or stats)</label>
+          <label class="row" id="autoLockRow">Lock my profile after I leave the tab for
+            <select class="pick" id="autoLock"><option value="0">never</option><option value="1">1 min</option><option value="5">5 min</option><option value="15">15 min</option><option value="30">30 min</option></select></label>
         </div>
         <div class="note-card">
           <h3>Clean up</h3>
           <p>Saved on this computer only (for the profile you're signed in to).</p>
           <button class="btn" id="clearRecent">Clear recents</button>
           <button class="btn" id="clearFavs">Clear favorites</button>
+          <button class="btn danger" id="resetSettings">Reset all settings</button>
         </div>
       </div>
     </section>

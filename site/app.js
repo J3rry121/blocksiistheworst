@@ -37,7 +37,9 @@ const SUBJECTS = {
     active() { const id = this.activeId(); return this.list().find(p => p.id === id) || null; },
     prefix: id => id ? 'jerry.p.' + id + '.' : 'jerry.',
   };
-  const PER_PROFILE = ['favs', 'recent', 'plays', 'seconds', 'cloak', 'panicKey', 'panicUrl', 'bgOn', 'slideOn', 'cols', 'blankAuto', 'confirmLeave'];
+  const PER_PROFILE = ['favs', 'recent', 'plays', 'seconds', 'cloak', 'panicKey', 'panicUrl', 'bgOn', 'slideOn', 'cols', 'blankAuto', 'confirmLeave',
+    'theme', 'accent', 'reduceMotion', 'newTab', 'privateMode', 'showGoty', 'showPicks', 'cloakTitle', 'cloakIcon', 'autoLock'];
+  const SETTING_KEYS = PER_PROFILE.filter(k => !['favs', 'recent', 'plays', 'seconds'].includes(k));
   const store = {
     get(k, d) { return raw.get(profiles.prefix(profiles.activeId()) + k, d); },
     set(k, v) { raw.set(profiles.prefix(profiles.activeId()) + k, v); },
@@ -65,7 +67,12 @@ const SUBJECTS = {
     cloak: store.get('cloak', ''), panicKey: store.get('panicKey', '~'), panicUrl: store.get('panicUrl', 'https://classroom.google.com/'),
     bgOn: store.get('bgOn', true), slideOn: store.get('slideOn', true), cols: store.get('cols', innerWidth < 700 ? 3 : 7),
     blankAuto: store.get('blankAuto', false), confirmLeave: store.get('confirmLeave', false),
+    theme: store.get('theme', 'paper'), accent: store.get('accent', 'red'), reduceMotion: store.get('reduceMotion', false),
+    newTab: store.get('newTab', false), privateMode: store.get('privateMode', false),
+    showGoty: store.get('showGoty', true), showPicks: store.get('showPicks', true),
+    cloakTitle: store.get('cloakTitle', ''), cloakIcon: store.get('cloakIcon', ''), autoLock: store.get('autoLock', 0),
   });
+  const ACCENTS = { red: '#d33a2c', blue: '#2f5bd3', green: '#1f9d55', purple: '#8a3ad3', pink: '#e0498f', orange: '#e07a1f' };
   const inBlank = (() => { try { return window.top !== window && !!window.top.__jerryBlank; } catch (e) { return false; } })();
 
   // Open the whole site inside an about:blank tab (the address bar and history just say about:blank).
@@ -73,7 +80,7 @@ const SUBJECTS = {
     const s = settings();
     const w = window.open('about:blank', '_blank');
     if (!w) return false;
-    const c = CLOAKS[s.cloak];
+    const c = s.cloak === 'custom' ? [s.cloakTitle || 'Untitled', s.cloakIcon || new URL('favicon.ico', location.href).href] : CLOAKS[s.cloak];
     w.__jerryBlank = true;
     const d = w.document;
     const css = d.createElement('style');
@@ -103,7 +110,8 @@ const SUBJECTS = {
     window.onbeforeunload = settings().confirmLeave ? (e => { e.preventDefault(); e.returnValue = ''; }) : null;
   }
   function applyCloak() {
-    const c = CLOAKS[settings().cloak];
+    const st = settings();
+    const c = st.cloak === 'custom' ? [st.cloakTitle || 'Untitled', st.cloakIcon || 'favicon.ico'] : CLOAKS[st.cloak];
     if (!c) return;
     document.title = c[0];
     let link = document.querySelector('link[rel="icon"]');
@@ -111,8 +119,11 @@ const SUBJECTS = {
     link.href = c[1];
   }
   function applyLook() {
-    const s = settings();
-    document.documentElement.style.setProperty('--cols', s.cols);
+    const s = settings(), root = document.documentElement;
+    root.style.setProperty('--cols', s.cols);
+    root.style.setProperty('--red-pen', ACCENTS[s.accent] || ACCENTS.red);
+    root.classList.toggle('chalk', s.theme === 'chalk');
+    root.classList.toggle('calm', !!s.reduceMotion);
     document.body.classList.toggle('no-bg', !s.bgOn);
   }
   addEventListener('keydown', e => {
@@ -134,7 +145,7 @@ const SUBJECTS = {
       ? `<img loading="lazy" src="${esc(g.img)}" alt="">`
       : `<div class="doodle" style="background-color:${COLORS[h % COLORS.length]}"><i>${DOODLE[g.cat] || '🎮'}</i></div>`;
     const meta = g.src === 'pack' ? `${g.cat} · ${g.mb} MB` : g.src === 'embed' ? `${g.cat} · web project` : g.cat;
-    return `<a class="card" href="${playUrl(g)}" title="${esc(g.title)} (${esc(meta)})">
+    return `<a class="card" href="${playUrl(g)}"${settings().newTab ? ' target="_blank"' : ''} title="${esc(g.title)} (${esc(meta)})">
       ${art}
       <button class="fav ${favs.has(g.id) ? 'on' : ''}" data-id="${esc(g.id)}" title="Favorite">${favs.has(g.id) ? '★' : '☆'}</button>
       <span class="name">${esc(g.title)}</span></a>`;
@@ -169,13 +180,13 @@ const SUBJECTS = {
         const id = f.dataset.id; favs.has(id) ? favs.delete(id) : favs.add(id); saveFavs(); refresh(); return;
       }
       const r = e.target.closest('[data-random]');
-      if (r) { e.preventDefault(); location.href = playUrl(randomGame(currentList())); }
+      if (r) { e.preventDefault(); const u = playUrl(randomGame(currentList())); settings().newTab ? window.open(u, '_blank') : (location.href = u); }
     }, true);
 
     // ---- home view
     banner();
     const goty = byId[window.GAME_OF_THE_YEAR];
-    if (goty) {
+    if (goty && settings().showGoty) {
       $('goty').hidden = false;
       $('gotyLink').href = playUrl(goty);
       $('gotyTitle').textContent = goty.title;
@@ -193,7 +204,9 @@ const SUBJECTS = {
       $('homeRecentBox').hidden = !recent.length; $('homeRecent').innerHTML = recent.map(card).join('');
       const fv = GAMES.filter(g => favs.has(g.id)).slice(0, 14);
       $('homeFavBox').hidden = !fv.length; $('homeFavs').innerHTML = fv.map(card).join('');
-      $('homePicks').innerHTML = picks.map(card).join('');
+      const showPicks = settings().showPicks;
+      $('picksTitle').hidden = !showPicks; $('homePicks').hidden = !showPicks;
+      $('homePicks').innerHTML = showPicks ? picks.map(card).join('') : '';
     });
 
     // ---- games view
@@ -241,10 +254,83 @@ const SUBJECTS = {
     if (inBlank) { $('blankNow').disabled = true; $('blankNow').textContent = "You're already in about:blank ✓"; }
     $('blankAuto').onchange = () => store.set('blankAuto', $('blankAuto').checked);
     $('confirmLeave').onchange = () => { store.set('confirmLeave', $('confirmLeave').checked); applyConfirmLeave(); };
+    // look + behavior settings
+    const chk = (id, key, after) => { $(id).checked = !!s[key]; $(id).onchange = () => { store.set(key, $(id).checked); if (after) after(); }; };
+    const sel = (id, key, after, num) => { $(id).value = s[key]; $(id).onchange = () => { store.set(key, num ? +$(id).value : $(id).value); if (after) after(); }; };
+    sel('theme', 'theme', applyLook);
+    $('accentPick').innerHTML = Object.entries(ACCENTS).map(([k, c]) => `<button class="pe-col ${k === s.accent ? 'on' : ''}" data-acc="${k}" title="${k}" style="background:${c}"></button>`).join('');
+    $('accentPick').onclick = e => { const b = e.target.closest('[data-acc]'); if (!b) return; store.set('accent', b.dataset.acc); applyLook();
+      $('accentPick').querySelectorAll('[data-acc]').forEach(x => x.classList.toggle('on', x === b)); };
+    chk('reduceMotion', 'reduceMotion', () => { applyLook(); banner.restart(); });
+    chk('newTab', 'newTab', refresh);
+    chk('privateMode', 'privateMode');
+    chk('showGoty', 'showGoty', () => location.reload());
+    chk('showPicks', 'showPicks', refresh);
+    sel('autoLock', 'autoLock', null, true);
+    $('autoLockRow').hidden = !(profiles.active() && profiles.active().pw);
+    $('cloakTitle').value = s.cloakTitle; $('cloakIcon').value = s.cloakIcon;
+    const customRow = () => { $('cloakCustom').hidden = $('cloak').value !== 'custom'; };
+    customRow();
+    $('cloak').addEventListener('change', customRow);
+    $('cloakTitle').oninput = () => { store.set('cloakTitle', $('cloakTitle').value); applyCloak(); };
+    $('cloakIcon').onchange = () => { store.set('cloakIcon', $('cloakIcon').value.trim()); applyCloak(); };
+    $('resetSettings').onclick = () => {
+      const b = $('resetSettings');
+      if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Click again to reset'; return; }
+      SETTING_KEYS.forEach(k => raw.del(profiles.prefix(profiles.activeId()) + k)); location.reload();
+    };
     rerender.push(() => { $('colsSetting').value = settings().cols; });
 
     profileView(refresh);
     route();
+  }
+
+  // ---------------- passwords + lock screen ----------------
+  // The password is stored as a salted SHA-256 hash, never as plain text. It keeps people out of the
+  // profile on this site; it is not real encryption of the data in browser storage.
+  async function sha(text) {
+    if (window.crypto && crypto.subtle) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+      return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+    let h = 2166136261; for (const ch of text) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return 'fnv' + h.toString(16);
+  }
+  async function makePw(pw) { const salt = Math.random().toString(36).slice(2) + Date.now().toString(36); return { salt, hash: await sha(salt + ':' + pw) }; }
+  async function checkPw(p, pw) { return !!(p && p.pw && pw && (await sha(p.pw.salt + ':' + pw)) === p.pw.hash); }
+  const isUnlocked = id => { try { return sessionStorage.getItem('jerry.unlocked') === id; } catch (e) { return false; } };
+  const unlock = id => { try { sessionStorage.setItem('jerry.unlocked', id); } catch (e) {} };
+  const lockAll = () => { try { sessionStorage.removeItem('jerry.unlocked'); } catch (e) {} };
+  function showLock(p) {
+    if (document.querySelector('.lock-screen')) return;
+    const el = document.createElement('div');
+    el.className = 'lock-screen';
+    el.innerHTML = `<form class="note-card lock-card" autocomplete="off">
+        ${avatarHtml(p, true)}<h3>${esc(p.name)}</h3><p>🔒 This profile has a password.</p>
+        <input class="field" type="password" id="lockPw" placeholder="password" autocomplete="current-password">
+        <div class="pe-actions"><button class="btn red" type="submit">Unlock</button><button class="btn" type="button" id="lockGuest">Use as guest</button></div>
+        <p class="pe-err" id="lockErr"></p></form>`;
+    document.body.appendChild(el);
+    const inp = el.querySelector('#lockPw'); inp.focus();
+    el.querySelector('form').onsubmit = async e => {
+      e.preventDefault();
+      if (await checkPw(p, inp.value)) {
+        unlock(p.id);
+        if (profiles.activeId() !== p.id) { raw.set('jerry.activeProfile', p.id); location.reload(); }
+        else el.remove();
+      } else { el.querySelector('#lockErr').textContent = 'Wrong password.'; inp.select(); }
+    };
+    el.querySelector('#lockGuest').onclick = () => { raw.set('jerry.activeProfile', ''); location.reload(); };
+  }
+  function lockCheck() {
+    const p = profiles.active();
+    if (p && p.pw && !isUnlocked(p.id)) showLock(p);
+    // auto-lock after being away from the tab
+    document.addEventListener('visibilitychange', () => {
+      const cur = profiles.active(), mins = settings().autoLock;
+      if (!cur || !cur.pw || !mins) return;
+      if (document.visibilityState === 'hidden') sessionStorage.setItem('jerry.hiddenAt', Date.now());
+      else if (Date.now() - (+sessionStorage.getItem('jerry.hiddenAt') || Date.now()) >= mins * 60000) { lockAll(); showLock(cur); }
+    });
   }
 
   // ---------------- profile page ----------------
@@ -267,7 +353,11 @@ const SUBJECTS = {
   function profileView(refreshAll) {
     const box = $('profileBox');
     let editing = null; // draft while creating/editing
-    const switchTo = id => { raw.set('jerry.activeProfile', id); location.reload(); };
+    const switchTo = id => {
+      const target = profiles.list().find(x => x.id === id);
+      if (target && target.pw && !isUnlocked(id)) return showLock(target);
+      raw.set('jerry.activeProfile', id); location.reload();
+    };
 
     function statsFor(id) {
       const pre = profiles.prefix(id);
@@ -280,50 +370,81 @@ const SUBJECTS = {
     }
 
     function editor(p) {
-      editing = Object.assign({ name: '', avatar: AVATARS[0], color: AV_COLORS[0], photo: '' }, p || {});
+      editing = Object.assign({ name: '', avatar: AVATARS[0], color: AV_COLORS[0], photo: '', pw1: '', pw2: '', pwOld: '', pwRemove: false }, p || {});
+      const hasPw = !!(p && p.pw);
       const draw = () => {
         box.innerHTML = `<div class="note-card profile-edit">
           <h3>${p ? 'Edit profile' : 'Make a profile'}</h3>
           <p>Profiles are saved in this browser. Each one keeps its own favorites, recents, stats and settings.</p>
-          <div class="pe-preview">${avatarHtml(editing, true)}</div>
+          <div class="pe-top">
+            <div class="pe-preview">${avatarHtml(editing, true)}</div>
+            <div class="pe-photo">
+              <label class="btn red pe-upload-btn">📷 Upload photo<input type="file" id="pePhoto" accept="image/*" hidden></label>
+              ${editing.photo ? '<button class="btn" id="peNoPhoto">Remove photo</button>' : ''}
+              <p>Any picture works. It gets cropped to a circle.</p>
+            </div>
+          </div>
           <label class="row">Name <input class="field" id="peName" maxlength="24" value="${esc(editing.name)}" placeholder="your name"></label>
-          <div class="pe-label">Icon</div>
-          <div class="pe-grid">${AVATARS.map(a => `<button class="pe-av ${a === editing.avatar && !editing.photo ? 'on' : ''}" data-av="${a}">${a}</button>`).join('')}
-            <label class="pe-av pe-upload ${editing.photo ? 'on' : ''}" title="Use a picture">📷<input type="file" id="pePhoto" accept="image/*" hidden></label></div>
+          <div class="pe-label">${editing.photo ? 'Or pick an icon instead' : 'Icon'}</div>
+          <div class="pe-grid">${AVATARS.map(a => `<button class="pe-av ${a === editing.avatar && !editing.photo ? 'on' : ''}" data-av="${a}">${a}</button>`).join('')}</div>
           <div class="pe-label">Color</div>
           <div class="pe-grid">${AV_COLORS.map(c => `<button class="pe-col ${c === editing.color ? 'on' : ''}" data-col="${c}" style="background:${c}"></button>`).join('')}</div>
+          <div class="pe-pw">
+            <div class="pe-label">🔒 Password ${p ? '' : '(optional)'}</div>
+            ${hasPw ? `<label class="row">Current password <input class="field" type="password" id="pwOld" autocomplete="current-password" value="${esc(editing.pwOld)}"></label>
+              <label class="row"><input type="checkbox" id="pwRemove" ${editing.pwRemove ? 'checked' : ''}> Remove the password</label>` : ''}
+            ${editing.pwRemove ? '' : `<label class="row">${hasPw ? 'New password' : 'Password'} <input class="field" type="password" id="pw1" autocomplete="new-password" value="${esc(editing.pw1)}" placeholder="${hasPw ? 'leave empty to keep it' : 'leave empty for no password'}"></label>
+              <label class="row">Type it again <input class="field" type="password" id="pw2" autocomplete="new-password" value="${esc(editing.pw2)}"></label>`}
+            <p class="pe-note">You'll need it to open this profile. It can't be recovered if you forget it.</p>
+          </div>
           <div class="pe-actions"><button class="btn red" id="peSave">${p ? 'Save' : 'Create profile'}</button>
             ${p || profiles.list().length ? '<button class="btn" id="peCancel">Cancel</button>' : ''}</div>
           <p class="pe-err" id="peErr"></p>
         </div>`;
-        $('peName').oninput = () => { editing.name = $('peName').value; };
+        const bind = (id, key, prop = 'value') => { const el = $(id); if (el) el.oninput = el.onchange = () => { editing[key] = el[prop]; }; };
+        bind('peName', 'name'); bind('pw1', 'pw1'); bind('pw2', 'pw2'); bind('pwOld', 'pwOld');
+        const rm = $('pwRemove'); if (rm) rm.onchange = () => { editing.pwRemove = rm.checked; draw(); };
         box.querySelectorAll('[data-av]').forEach(b => b.onclick = () => { editing.avatar = b.dataset.av; editing.photo = ''; draw(); });
         box.querySelectorAll('[data-col]').forEach(b => b.onclick = () => { editing.color = b.dataset.col; draw(); });
+        const np = $('peNoPhoto'); if (np) np.onclick = () => { editing.photo = ''; draw(); };
         $('pePhoto').onchange = () => {
           const f = $('pePhoto').files[0]; if (!f) return;
           const img = new Image();
-          img.onload = () => { // shrink to a small square so it fits in storage
-            const c = document.createElement('canvas'); c.width = c.height = 128;
+          img.onload = () => { // crop to a square and shrink so it fits in browser storage
+            const c = document.createElement('canvas'); c.width = c.height = 256;
             const k = Math.min(img.width, img.height);
-            c.getContext('2d').drawImage(img, (img.width - k) / 2, (img.height - k) / 2, k, k, 0, 0, 128, 128);
-            editing.photo = c.toDataURL('image/jpeg', 0.8); URL.revokeObjectURL(img.src); draw();
+            c.getContext('2d').drawImage(img, (img.width - k) / 2, (img.height - k) / 2, k, k, 0, 0, 256, 256);
+            editing.photo = c.toDataURL('image/jpeg', 0.85); URL.revokeObjectURL(img.src); draw();
           };
+          img.onerror = () => { $('peErr').textContent = "That file isn't a picture this browser can read."; };
           img.src = URL.createObjectURL(f);
         };
-        $('peSave').onclick = () => {
+        $('peSave').onclick = async () => {
+          const err = t => { $('peErr').textContent = t; };
           const name = editing.name.trim();
-          if (!name) { $('peErr').textContent = 'Type a name first.'; return; }
+          if (!name) return err('Type a name first.');
           const list = profiles.list();
-          if (list.some(x => x.name.toLowerCase() === name.toLowerCase() && (!p || x.id !== p.id))) { $('peErr').textContent = 'That name is already taken on this computer.'; return; }
+          if (list.some(x => x.name.toLowerCase() === name.toLowerCase() && (!p || x.id !== p.id))) return err('That name is already taken on this computer.');
+          let pw = p ? p.pw : undefined;
+          if (hasPw && (editing.pwRemove || editing.pw1)) {
+            if (!(await checkPw(p, editing.pwOld))) return err('Current password is wrong.');
+          }
+          if (editing.pwRemove) pw = undefined;
+          else if (editing.pw1 || editing.pw2) {
+            if (editing.pw1 !== editing.pw2) return err("The two passwords don't match.");
+            if (editing.pw1.length < 4) return err('Use at least 4 characters.');
+            pw = await makePw(editing.pw1);
+          }
+          const fields = { name, avatar: editing.avatar, color: editing.color, photo: editing.photo, pw };
           if (p) {
-            Object.assign(list.find(x => x.id === p.id), { name, avatar: editing.avatar, color: editing.color, photo: editing.photo });
-            profiles.save(list); paintSideAvatar(); show();
+            Object.assign(list.find(x => x.id === p.id), fields);
+            profiles.save(list); if (pw) unlock(p.id); paintSideAvatar(); show();
           } else {
             const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
             // the first profile takes over the guest's favorites, recents and settings
             if (!list.length) PER_PROFILE.forEach(k => { const v = raw.get('jerry.' + k, null); if (v !== null) raw.set(profiles.prefix(id) + k, v); });
-            list.push({ id, name, avatar: editing.avatar, color: editing.color, photo: editing.photo, created: Date.now() });
-            profiles.save(list); switchTo(id);
+            list.push(Object.assign({ id, created: Date.now() }, fields));
+            profiles.save(list); unlock(id); raw.set('jerry.activeProfile', id); location.reload();
           }
         };
         const cancel = $('peCancel'); if (cancel) cancel.onclick = show;
@@ -344,7 +465,7 @@ const SUBJECTS = {
       } else {
         const st = statsFor(p.id);
         box.innerHTML = `<div class="note-card p-card">
-            <div class="p-head">${avatarHtml(p, true)}<div><h3>${esc(p.name)}</h3><p>Student since ${new Date(p.created).toLocaleDateString()}</p></div></div>
+            <div class="p-head">${avatarHtml(p, true)}<div><h3>${esc(p.name)}</h3><p>Student since ${new Date(p.created).toLocaleDateString()}${p.pw ? ' · 🔒 password on' : ''}</p></div></div>
             <div class="p-stats">
               <div><b>${st.total}</b><span>projects opened</span></div>
               <div><b>${fmtTime(st.seconds)}</b><span>time spent</span></div>
@@ -352,7 +473,7 @@ const SUBJECTS = {
               <div><b>${esc(st.topSubj)}</b><span>best subject</span></div>
             </div>
             <div class="pe-actions"><button class="btn" id="pEdit">✏️ Edit</button><button class="btn" id="pExport">💾 Save backup</button>
-              <button class="btn" id="pImport">📂 Load backup</button><button class="btn" id="pOut">Sign out</button><button class="btn danger" id="pDelete">Delete</button></div>
+              <button class="btn" id="pImport">📂 Load backup</button>${p.pw ? '<button class="btn" id="pLock">🔒 Lock now</button>' : ''}<button class="btn" id="pOut">Sign out</button><button class="btn danger" id="pDelete">Delete</button></div>
           </div>
           <div class="note-card"><h3>Most opened</h3>${st.top.length ? `<ol class="p-top">${st.top.map(([g, n]) =>
             `<li><a href="${playUrl(g)}">${esc(g.title)}</a> <span>${n}×</span></li>`).join('')}</ol>` : '<p>Nothing yet. Go open a project!</p>'}</div>
@@ -360,7 +481,8 @@ const SUBJECTS = {
             `<button class="p-pick ${x.id === p.id ? 'on' : ''}" data-id="${esc(x.id)}">${avatarHtml(x)}<span>${esc(x.name)}</span></button>`).join('')}
             <button class="p-pick" id="pNew"><span class="avatar">＋</span><span>New</span></button></div></div>`;
         $('pEdit').onclick = () => editor(p);
-        $('pOut').onclick = () => switchTo('');
+        $('pOut').onclick = () => { lockAll(); switchTo(''); };
+        const lk = $('pLock'); if (lk) lk.onclick = () => { lockAll(); showLock(p); };
         $('pDelete').onclick = () => {
           const b = $('pDelete');
           if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Click again to delete forever'; return; }
@@ -417,23 +539,27 @@ const SUBJECTS = {
       box.querySelectorAll('img').forEach((im, i) => im.classList.toggle('on', i === cur));
       dots.querySelectorAll('button').forEach((d, i) => d.classList.toggle('on', i === cur));
     };
-    banner.restart = () => { clearInterval(timer); if (settings().slideOn) timer = setInterval(() => show(cur + 1), 5000); };
+    banner.restart = () => { clearInterval(timer); if (settings().slideOn && !settings().reduceMotion) timer = setInterval(() => show(cur + 1), 5000); };
     dots.addEventListener('click', e => { const i = [...dots.children].indexOf(e.target); if (i >= 0) { show(i); banner.restart(); } });
     banner.restart();
   }
 
   // ---------------- play page ----------------
   async function play() {
+    // wait for a locked profile to be unlocked before starting anything
+    while (document.querySelector('.lock-screen')) await new Promise(r => setTimeout(r, 300));
     const id = new URLSearchParams(location.search).get('g');
     const g = byId[id];
     if (!g) { $('name').textContent = 'Project not found'; $('msg').textContent = "Couldn't find that one. Head back and pick another!"; return; }
     document.title = g.title + " | Jerry's School Projects";
     applyCloak();
     $('name').textContent = g.title;
-    store.set('recent', [id, ...store.get('recent', []).filter(x => x !== id)].slice(0, 21));
-    const realId = g.id; const plays = store.get('plays', {}); plays[realId] = (plays[realId] || 0) + 1; store.set('plays', plays);
-    // count time spent while the tab is visible
-    setInterval(() => { if (document.visibilityState === 'visible') store.set('seconds', store.get('seconds', 0) + 15); }, 15000);
+    if (!settings().privateMode) { // private mode: don't save recents or stats
+      store.set('recent', [g.id, ...store.get('recent', []).filter(x => x !== id && x !== g.id)].slice(0, 21));
+      const plays = store.get('plays', {}); plays[g.id] = (plays[g.id] || 0) + 1; store.set('plays', plays);
+      // count time spent while the tab is visible
+      setInterval(() => { if (document.visibilityState === 'visible' && !document.querySelector('.lock-screen')) store.set('seconds', store.get('seconds', 0) + 15); }, 15000);
+    }
     const favBtn = $('favBtn');
     const paintFav = () => favBtn.textContent = favs.has(id) ? '★ Favorited' : '☆ Favorite';
     paintFav();
@@ -492,6 +618,7 @@ const SUBJECTS = {
   applyLook();
   applyCloak();
   applyConfirmLeave();
+  lockCheck();
   if (inBlank) document.documentElement.classList.add('in-blank');
   document.body.classList.contains('play') ? play() : home();
   autoBlank();
