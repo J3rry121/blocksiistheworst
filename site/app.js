@@ -12,11 +12,12 @@ const SIDEBAR = [
 (function () {
   const GAMES = [...(window.GAMES || []), ...(window.EXTRA_GAMES || [])].sort((a, b) => a.title.localeCompare(b.title));
   const byId = Object.fromEntries(GAMES.map(g => [g.id, g]));
+  for (const [from, to] of Object.entries(window.GAME_ALIASES || {})) if (!byId[from] && byId[to]) byId[from] = byId[to];
   const store = {
     get(k, d) { try { const v = JSON.parse(localStorage.getItem('jerry.' + k)); return v === null ? d : v; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('jerry.' + k, JSON.stringify(v)); } catch (e) {} }
   };
-  const favs = new Set(store.get('favs', []));
+  const favs = new Set(store.get('favs', []).map(id => (window.GAME_ALIASES || {})[id] || id));
   const saveFavs = () => store.set('favs', [...favs]);
   const DOODLE = { 'Music & FNF': '🎤', 'Racing': '🏎️', 'Sports': '⚽', 'Shooting': '🎯', 'Puzzle': '🧩', 'Platformer': '🏃', 'Clicker & Idle': '👆',
     "Papa's & Sims": '🍔', 'Horror': '👻', 'Minecraft': '⛏️', 'Arcade & .io': '🕹️' };
