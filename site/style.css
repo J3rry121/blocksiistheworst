@@ -277,3 +277,80 @@ body.no-bg { --background-image: none; }
   .goty-card { grid-template-columns: 1fr; }
   .goty-card img { border-right: 0; border-bottom: 3px solid var(--ink); min-height: 0; aspect-ratio: 16 / 9; }
 }
+
+/* ---------- profiles ---------- */
+.avatar {
+  width: 52px; height: 52px; border-radius: 50%; display: inline-grid; place-items: center; overflow: hidden; flex: none;
+  font-size: 28px; line-height: 1; border: 2px solid var(--ink); outline: 3px solid #fff; background: #fff; color: var(--red-pen);
+  font-family: "Marker", cursive;
+}
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+.avatar.big { width: 96px; height: 96px; font-size: 52px; outline-width: 4px; box-shadow: 0 0 0 6px var(--ink); }
+.side-logo { background: none; border: 0; outline: 0; padding: 0; }
+.side-logo .avatar { width: 58px; height: 58px; font-size: 32px; }
+.hello { font-family: "Marker", cursive; font-size: 26px; margin: 22px 0 -10px; }
+.hello:empty { display: none; }
+.p-card { grid-column: 1 / -1; }
+.p-head { display: flex; align-items: center; gap: 22px; margin-bottom: 16px; }
+.p-head h3 { font-size: 36px; }
+.p-head p { margin: 0; }
+.p-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 6px 0 16px; }
+.p-stats div { background: var(--paper); border: 2px dashed var(--line); border-radius: 10px; padding: 10px; text-align: center; }
+.p-stats b { display: block; font-family: "Marker", cursive; font-weight: normal; font-size: 26px; color: var(--red-pen); }
+.p-stats span { font-family: "Hand", cursive; font-size: 17px; color: var(--pencil); }
+.p-top { margin: 4px 0 0; padding-left: 24px; font-size: 20px; }
+.p-top li { margin: 4px 0; }
+.p-top span { font-family: "Hand", cursive; color: var(--pencil); }
+.p-list { display: flex; flex-wrap: wrap; gap: 14px; }
+.p-pick { background: none; border: 2px dashed transparent; border-radius: 12px; padding: 8px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 17px; min-width: 84px; }
+.p-pick:hover { border-color: var(--line); }
+.p-pick.on { border: 2px solid var(--red-pen); }
+.pe-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+.btn.danger { color: var(--red-pen); }
+.profile-edit { grid-column: 1 / -1; max-width: 620px; }
+.pe-preview { margin: 6px 0 14px 8px; }
+.pe-label { margin: 12px 0 6px; font-size: 18px; }
+.pe-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.pe-av { width: 46px; height: 46px; border-radius: 10px; border: 2px solid var(--line); background: #fff; font-size: 24px; display: grid; place-items: center; cursor: pointer; }
+.pe-av.on, .pe-col.on { border: 3px solid var(--red-pen); }
+.pe-col { width: 38px; height: 38px; border-radius: 50%; border: 2px solid var(--ink); }
+.pe-err { color: var(--red-pen); min-height: 1em; }
+.blank-bar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 50; background: var(--ink); color: #fff;
+  padding: 10px 18px; border-radius: 10px; outline: 3px solid #fff; font-family: "Hand", cursive; font-size: 18px; }
+@media (max-width: 700px) {
+  .p-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sidebar .side-item { width: 64px; font-size: 13px; }
+}
+
+/* ---------- passwords / lock screen ---------- */
+.lock-screen { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px;
+  background: rgba(38,43,82,.92) url("assets/hero-1-chalkboard.jpg") center / cover; background-blend-mode: multiply; }
+.lock-card { width: min(380px, 92vw); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; transform: rotate(-1deg); }
+.lock-card h3 { font-size: 30px; margin-top: 8px; }
+.lock-card .field { width: 100%; text-align: center; font-size: 22px; padding: 6px; }
+.lock-card .pe-actions { justify-content: center; }
+.pe-top { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+.pe-photo p { margin: 8px 0 0; }
+.pe-upload-btn { display: inline-block; cursor: pointer; }
+.pe-pw { margin-top: 14px; padding-top: 6px; border-top: 2px dashed var(--line); }
+.pe-note { font-size: 16px !important; }
+.note-card .row .pe-grid { gap: 6px; }
+#accentPick .pe-col { width: 30px; height: 30px; }
+
+/* ---------- less motion ---------- */
+html.calm *, html.calm *::before, html.calm *::after { transition: none !important; animation: none !important; }
+html.calm .card, html.calm .card:hover, html.calm .note-card, html.calm .hero, html.calm .hero-label, html.calm .goty-card, html.calm .tab.on::after,
+html.calm .side-item.on, html.calm .page-title, html.calm .goty-ribbon { transform: none !important; }
+
+/* ---------- chalkboard (dark) theme: white paper cut-outs on a dark board ---------- */
+html.chalk { --paper: #23284d; --line: rgba(255,255,255,.07); --pencil: #c9cce6; --background-dim: rgba(24,27,56,.9); }
+html.chalk body { color: #f1f2ff; }
+html.chalk .section-title, html.chalk .page-title, html.chalk .hello, html.chalk .tab, html.chalk .foot, html.chalk .link-btn { color: #f1f2ff; }
+html.chalk .tab.on, html.chalk .tab:hover { color: var(--red-pen); }
+html.chalk .note-card, html.chalk .goty-card, html.chalk .p-stats div { color: #262b52; }
+html.chalk .note-card p, html.chalk .p-stats span { color: #4a4a4a; }
+html.chalk .p-stats div { background: #f7f5ee; }
+html.chalk .goty-info, html.chalk .note-card .field { color: #262b52; }
+html.chalk .btn { background: #f7f5ee; color: #262b52; }
+html.chalk .btn.red { background: var(--red-pen); color: #fff; }
+.note-card p.pe-err, .lock-card p.pe-err { color: var(--red-pen); font-weight: bold; }
