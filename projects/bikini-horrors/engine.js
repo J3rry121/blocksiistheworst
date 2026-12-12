@@ -403,7 +403,20 @@ let lastFrame = performance.now(), fpsCount = 0, fpsAt = 0;
 
 // The game is split into several files. If the browser kept an old index.html from its cache, the newer
 // files it needs may be missing: load them here so a stale page still works.
-const VERSION = '11';
+const VERSION = '12';
+// index.html carries its own version. If it is older than this script, the browser served a cached page:
+// reload it once under a fresh address so the new page (and its buttons) arrive.
+function reloadIfStale() {
+  const m = document.querySelector('meta[name="bh-version"]');
+  if (m && m.content === VERSION) return false;
+  try {
+    const key = 'bh-reloaded-' + VERSION;
+    if (sessionStorage.getItem(key)) return false;
+    sessionStorage.setItem(key, '1');
+  } catch (e) { return false; }
+  location.replace(location.pathname + '?r=' + VERSION + '-' + Date.now().toString(36) + location.hash);
+  return true;
+}
 async function ensureParts() {
   if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
   const parts = [['hscript.js', () => typeof HScript !== 'undefined'], ['flixel.js', () => typeof resetFlx !== 'undefined'], ['scripts.js', () => typeof loadSongScripts !== 'undefined'], ['states.js', () => typeof goState !== 'undefined']];
@@ -413,6 +426,8 @@ async function ensureParts() {
   }
 }
 async function boot() {
+  if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
+  if (reloadIfStale()) return;
   try { await ensureParts(); } catch (e) { $('loadText').textContent = 'Could not load the game files. Check your connection and reload.'; return; }
   $('loadText').textContent = 'Loading song list…';
   $('loading').classList.remove('hidden'); $('menu').classList.add('hidden');
@@ -468,7 +483,7 @@ function buildMenu() {
   $('optOffset').value = opts.offset || 0; $('optOffset').onchange = () => { opts.offset = +$('optOffset').value || 0; saveOpts(); };
   $('search').oninput = () => { menuSel = 0; renderSongs(); };
   $('playBtn').onclick = () => playSelected();
-  $('gameMenuBtn').onclick = () => backToModMenus();
+  if ($('gameMenuBtn')) $('gameMenuBtn').onclick = () => backToModMenus();
   const last = SONGS.findIndex((s) => s.id === opts.last); if (last >= 0) menuSel = last;
   renderSongs();
 }
