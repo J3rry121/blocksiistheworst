@@ -110,6 +110,11 @@ function framesByPrefix(atlas, prefix, indices) {
 
 // ---------------------------------------------------------------- audio
 const AC = new (window.AudioContext || window.webkitAudioContext)();
+// Every sound goes through one master gain, so the volume option covers music, voices and effects.
+const MASTER = AC.createGain(); MASTER.connect(AC.destination);
+function volumeLevel() { return opts.vol == null ? 1 : Math.max(0, Math.min(1, opts.vol)); }
+function applyVolume() { MASTER.gain.value = volumeLevel(); document.querySelectorAll('video').forEach((v) => { v.volume = volumeLevel(); }); }
+applyVolume();
 const audioBuf = (p) => once('s:' + p, async () => {
   const r = await fetch(url(p)); if (!r.ok) throw new Error(r.status);
   return AC.decodeAudioData(await r.arrayBuffer());
@@ -119,7 +124,7 @@ function playSound(path, vol = 1) {
   audioBuf(p).then((b) => {
     if (!b) return;
     const s = AC.createBufferSource(), g = AC.createGain(); g.gain.value = vol;
-    s.buffer = b; s.connect(g).connect(AC.destination); s.start();
+    s.buffer = b; s.connect(g).connect(MASTER); s.start();
   });
 }
 
@@ -403,7 +408,7 @@ let lastFrame = performance.now(), fpsCount = 0, fpsAt = 0;
 
 // The game is split into several files. If the browser kept an old index.html from its cache, the newer
 // files it needs may be missing: load them here so a stale page still works.
-const VERSION = '13';
+const VERSION = '14';
 // index.html carries its own version. If it is older than this script, the browser served a cached page:
 // reload it once under a fresh address so the new page (and its buttons) arrive.
 function reloadIfStale() {
@@ -697,8 +702,8 @@ function startAudio(fromMs) {
   const mk = (buf, gain) => {
     const s = AC.createBufferSource(); s.buffer = buf; s.connect(gain); s.start(t0, Math.max(0, fromMs / 1000)); return s;
   };
-  g.instGain = g.instGain || AC.createGain(); g.instGain.connect(AC.destination);
-  g.voiceGain = g.voiceGain || AC.createGain(); g.voiceGain.connect(AC.destination);
+  g.instGain = g.instGain || AC.createGain(); g.instGain.connect(MASTER);
+  g.voiceGain = g.voiceGain || AC.createGain(); g.voiceGain.connect(MASTER);
   srcNodes = [mk(g.inst, g.instGain), ...g.voices.map((v) => mk(v, g.voiceGain))];
   srcNodes[0].onended = () => { if (G === g && g.state === 'playing' && songTime() >= g.inst.duration * 1000 - 100) endSong(true); };
 }
@@ -977,7 +982,7 @@ function playVideo(name) {
   const p = findFile('videos/' + name, ['.mp4']) || findFile('videos/' + name.replace(/\.mp4$/, ''), ['.mp4']);
   if (!p) return;
   const v = $('video'); v.src = url(p); v.muted = false;
-  v.onended = hideVideo; v.play().catch(() => { v.muted = true; v.play().catch(hideVideo); });
+  v.volume = volumeLevel(); v.onended = hideVideo; v.play().catch(() => { v.muted = true; v.play().catch(hideVideo); });
 }
 function hideVideo() { const v = $('video'); v.pause(); v.removeAttribute('src'); v.load(); }
 

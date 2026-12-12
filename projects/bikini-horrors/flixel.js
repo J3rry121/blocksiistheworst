@@ -562,7 +562,7 @@ class FlxCamera {
 // ------------------------------------------------------------ sounds
 class FlxSound {
   constructor(path, volume = 1, looped = false) {
-    this.path = path; this.volume = volume; this.looped = looped; this.playing = false; this.node = null; this.gain = AC.createGain(); this.gain.connect(AC.destination);
+    this.path = path; this.volume = volume; this.looped = looped; this.playing = false; this.node = null; this.gain = AC.createGain(); this.gain.connect(MASTER);
     this.startAt = 0; this.offset = 0; this.pitch = 1; this.onComplete = null; this.buffer = null;
     if (path) { const p = findFile(String(path).replace(/^assets\//, '').replace(/\.(ogg|mp3)$/, ''), ['.ogg']); if (p) audioBuf(p).then((b) => { this.buffer = b; if (this.wantPlay) this.play(); }); }
   }

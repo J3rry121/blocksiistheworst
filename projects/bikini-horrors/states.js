@@ -100,7 +100,14 @@ const MENU_OVERRIDES = {
 };
 // Paths in the desktop game start with the mod folder; ours start at the mod's root.
 const modRel = (p) => String(p == null ? '' : p).replace(/\\/g, '/').replace(/^(\.\/)?(mods\/[^/]+\/|assets\/)/, '').replace(/^\/+/, '');
+// Lets the web port's own options screen read and change the player's settings.
+const WebOptions = {
+  get: (k) => opts[k],
+  set: (k, v) => { opts[k] = v; saveOpts(); if (k === 'hq') cache.clear(); if (k === 'vol') applyVolume(); },
+  openSongList: () => { MENU.pending = { __state: 'SongList' }; },
+};
 const MENU_CLASSES = {
+  WebOptions,
   ModState: { __new: (name, data) => ({ __modState: String(name), data }) },
   ModSubState: { __new: (name, data) => ({ __modSub: String(name), data }) },
   MusicBeatSubstate: { __new: () => ({ __noop: true }) },
@@ -240,10 +247,13 @@ function menuImport(c, p) {
 }
 
 // ------------------------------------------------------------ loading a screen
+// Screens the web port adds itself (served next to engine.js, not from the mod's files).
+const LOCAL_STATES = { OptionsMenu: 'options.hx' };
 async function loadMenuScript(name) {
-  const path = findFile('data/states/' + name, ['.hx']);
+  const local = LOCAL_STATES[name];
+  const path = local ? 'web/' + local : findFile('data/states/' + name, ['.hx']);
   if (!path) return null;
-  const src = await fetchText(path);
+  const src = local ? await fetch(local + '?v=' + VERSION).then((r) => (r.ok ? r.text() : null)).catch(() => null) : await fetchText(path);
   if (src == null) return null;
   MENU.texts.set(path, src);
   // Scripts it imports.
@@ -298,7 +308,17 @@ async function goState(name, data) {
   G = c; MENU.loading = null; MENU.current = name;
   if (/^Freeplay/.test(name)) MENU.lastFreeplay = name;
   runMenuScript(c, loaded);
+  if (name === 'BHTitleState') addPortCredit(c);
   c.ready = true;
+}
+// "Port by Jerry" in the bottom corner of the title screen, on the title's top camera so its fade covers it.
+function addPortCredit(c) {
+  const t = new FlxText(16, H - 38, 400, 'Port by Jerry', 22);
+  t.setFormat('fonts/KrabbyPatty.otf', 22, 0xFFFFFFFF, 'left', FlxTextBorderStyle.SHADOW, 0xFF000000);
+  t.borderSize = 2;
+  const cam = c.cameras[c.cameras.length - 1];
+  if (cam) t.cameras = [cam];
+  c.members.push(t);
 }
 function runMenuScript(c, loaded) {
   try {
@@ -346,7 +366,8 @@ function applyPendingSwitch() {
     case 'FreeplayState': return goState('VersionHandler');
     case 'MainMenuState': case 'StoryMenuState': case 'CreditsMain': return goState('BHTitleState');
     case 'TitleState': return goState(firstState());
-    case 'OptionsMenu': return showClassic();
+    case 'OptionsMenu': return goState('OptionsMenu');
+    case 'SongList': return showClassic();
     default: break;
   }
 }
@@ -377,6 +398,8 @@ function showClassic() {
   for (const s of FlxG.sound.list) s.stop(); FlxG.sound.list = [];
   stopMenuVideos(); resetFlx();
   G = null;
+  document.querySelectorAll('.opt').forEach((b) => b.classList.toggle('on', !!opts[b.dataset.opt]));
+  $('optOffset').value = opts.offset || 0;
   showMenu();
 }
 function backToModMenus() {
@@ -485,7 +508,7 @@ class MenuVideo extends FlxSprite {
   play() {
     if (!this.src) return false;
     this.stop();
-    const v = document.createElement('video'); v.crossOrigin = 'anonymous'; v.playsInline = true; v.preload = 'auto'; v.src = this.src;
+    const v = document.createElement('video'); v.crossOrigin = 'anonymous'; v.playsInline = true; v.preload = 'auto'; v.src = this.src; v.volume = volumeLevel();
     v.onloadedmetadata = () => {
       this.frame = { name: '', x: 0, y: 0, w: v.videoWidth, h: v.videoHeight, fx: 0, fy: 0, fw: v.videoWidth, fh: v.videoHeight };
       this.baseW = v.videoWidth; this.baseH = v.videoHeight; this._w = this._h = null;
