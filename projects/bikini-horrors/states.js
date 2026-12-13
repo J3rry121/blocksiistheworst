@@ -103,7 +103,7 @@ const modRel = (p) => String(p == null ? '' : p).replace(/\\/g, '/').replace(/^(
 // Lets the web port's own options screen read and change the player's settings.
 const WebOptions = {
   get: (k) => opts[k],
-  set: (k, v) => { opts[k] = v; saveOpts(); if (k === 'hq') cache.clear(); if (k === 'vol') applyVolume(); },
+  set: (k, v) => { opts[k] = v; saveOpts(); if (k === 'hq' || k === 'lowq') cache.clear(); if (k === 'lowq') applyQuality(); if (k === 'vol') applyVolume(); },
   openSongList: () => { MENU.pending = { __state: 'SongList' }; },
   // Keybinds: the options screen asks for a lane's key, and the next key pressed becomes it.
   keyLabel(i) {

@@ -75,6 +75,7 @@ function shaderValue(sh, name) {
 // Draw a sprite that has a running shader. Returns false to let the normal drawing happen instead.
 function drawShaderSprite(spr, c, cam) {
   const sh = spr._shader; const mode = sh && SHADER_MODES[sh.name]; if (!mode) return false;
+  if (typeof lowQuality === 'function' && lowQuality()) return true; // low quality: no shader effects
   if (mode.skip && mode.skip(new Proxy({}, { get: (t, k) => shaderValue(sh, k) }))) return true; // nothing to show
   const p = glfxProgram(sh.name); const gl = GLFX.gl; if (!p || !gl) return true;
   gl.viewport(0, 0, GLFX.canvas.width, GLFX.canvas.height);
