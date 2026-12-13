@@ -675,6 +675,8 @@ function pauseFrame(g, dt) {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
   ctx.drawImage(pc.shot, 0, 0);
   if (!pc.ready) return;
+  // The key that opened the pause (Enter) must not also pick "Resume" on the menu's first frame.
+  if (!pc.armed) { pc.armed = true; keyState.pressed.clear(); }
   const sec = dt / 1000; FlxG.elapsed = sec;
   CAM_OWNER = pc;
   try {
