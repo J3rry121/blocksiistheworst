@@ -216,14 +216,7 @@ const SUBJECTS = {
 
     // ---- home view
     banner();
-    const goty = byId[window.GAME_OF_THE_YEAR];
-    if (goty && settings().showGoty) {
-      $('goty').hidden = false;
-      $('gotyLink').href = playUrl(goty);
-      $('gotyTitle').textContent = goty.title;
-      $('gotyCat').textContent = goty.cat + (goty.src === 'embed' ? ' · web project' : '');
-      if (goty.img) $('gotyImg').src = goty.img; else $('gotyImg').remove();
-    }
+    gotySlider();
     $('gameCount').textContent = GAMES.length;
     $('homeRandom').onclick = () => openUrl(randomGame());
     let picks = [];
@@ -617,6 +610,41 @@ const SUBJECTS = {
     banner.restart = () => { clearInterval(timer); if (settings().slideOn && !settings().reduceMotion) timer = setInterval(() => show(cur + 1), 5000); };
     dots.addEventListener('click', e => { const i = [...dots.children].indexOf(e.target); if (i >= 0) { show(i); banner.restart(); } });
     banner.restart();
+  }
+
+  // ---------------- project of the year (slides between several games) ----------------
+  function gotySlider() {
+    const ids = [].concat(window.GAME_OF_THE_YEAR || []);
+    const list = ids.map(id => byId[id]).filter(Boolean);
+    if (!list.length || !settings().showGoty) return;
+    const card = $('gotyLink'), img = $('gotyImg'), dots = $('gotyDots');
+    $('goty').hidden = false;
+    let cur = 0, timer, shown = false;
+    const show = n => {
+      cur = (n + list.length) % list.length;
+      const g = list[cur];
+      card.classList.add('swap');
+      setTimeout(() => {
+        card.href = playUrl(g);
+        $('gotyTitle').textContent = g.title;
+        $('gotyCat').textContent = g.cat + (g.src === 'embed' ? ' · web project' : '');
+        img.hidden = !g.img; if (g.img) img.src = g.img;
+        dots.querySelectorAll('button').forEach((d, i) => d.classList.toggle('on', i === cur));
+        card.classList.remove('swap');
+      }, shown ? 250 : 0);
+      shown = true;
+    };
+    const restart = () => { clearInterval(timer); if (list.length > 1 && settings().slideOn && !settings().reduceMotion) timer = setInterval(() => show(cur + 1), 7000); };
+    if (list.length > 1) {
+      dots.innerHTML = list.map((g, i) => `<button aria-label="${esc(g.title)}" class="${i ? '' : 'on'}"></button>`).join('');
+      dots.onclick = e => { const i = [...dots.children].indexOf(e.target); if (i >= 0) { show(i); restart(); } };
+      $('gotyPrev').onclick = () => { show(cur - 1); restart(); };
+      $('gotyNext').onclick = () => { show(cur + 1); restart(); };
+    } else document.querySelectorAll('.goty-arrow').forEach(a => a.remove());
+    // preload the other pictures so the slide doesn't flash
+    list.forEach(g => { if (g.img) new Image().src = g.img; });
+    show(0);
+    restart();
   }
 
   // ---------------- the player (a page inside the page) ----------------
