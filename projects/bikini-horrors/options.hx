@@ -7,6 +7,7 @@ var items:Array<Dynamic> = [
     {label: "Downscroll", key: "down", type: "bool", desc: "Notes come from the top and go down."},
     {label: "Botplay", key: "bot", type: "bool", desc: "The game plays the notes for you. Scores aren't saved."},
     {label: "No fail", key: "nofail", type: "bool", desc: "You can't lose a song when your health runs out."},
+    {label: "Low quality (Chromebook)", key: "lowq", type: "bool", desc: "For slow computers: half resolution, smaller images, 30 FPS, no shader effects or note splashes."},
     {label: "High quality images", key: "hq", type: "bool", desc: "Sharper sprites. Turn off if the game runs slow."},
     {label: "Volume", key: "vol", type: "percent", desc: "Volume of music, voices, sounds and videos."},
     {label: "Note offset", key: "offset", type: "ms", desc: "Move the notes earlier or later if they feel off. Left/right to change."},

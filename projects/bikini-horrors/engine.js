@@ -25,6 +25,26 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('game');
 const ctx = canvas.getContext('2d');
 const opts = JSON.parse(localStorage.getItem('bh-opts') || '{}');
+
+// Low quality mode (for school Chromebooks): the canvas draws at half resolution, big images load at half size,
+// the game runs at 30 FPS, and shaders and note splashes are skipped. Everything still draws in 1280x720 numbers:
+// setTransform is wrapped so every transform is scaled down to the smaller canvas.
+let RES = 1;
+const _ctxSetTransform = ctx.setTransform.bind(ctx);
+ctx.setTransform = function (a, b, c, d, e, f) {
+  if (a && typeof a === 'object') ({ a, b, c, d, e, f } = a);
+  return _ctxSetTransform(a * RES, b * RES, c * RES, d * RES, e * RES, f * RES);
+};
+ctx.resetTransform = function () { _ctxSetTransform(RES, 0, 0, RES, 0, 0); };
+function lowQuality() { return !!opts.lowq; }
+function applyQuality() {
+  RES = lowQuality() ? 0.5 : 1;
+  const w = Math.round(W * RES), h = Math.round(H * RES);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingQuality = RES < 1 ? 'low' : 'high';
+}
+applyQuality();
 const UI_FONT = "'BHFont', 'Arial Black', Arial, sans-serif";
 (async () => {
   const base = 'https://raw.githubusercontent.com/J3rry121/bikini-horrors-web/main/fonts/';
@@ -95,8 +115,9 @@ const loadAtlas = (path) => once('a:' + path, async () => {
 // Huge sprite sheets (some are over 13000 px wide) make drawing crawl, so shrink them once.
 // The frames keep their original numbers; drawing multiplies them by atlas.kk.
 async function shrinkImage(img) {
-  const max = opts.hq ? 8192 : 4096;
   const big = Math.max(img.width, img.height);
+  // Low quality: anything bigger than 1024 px loads at half size (at most 2048).
+  const max = lowQuality() ? (big > 1024 ? Math.min(2048, Math.ceil(big / 2)) : big) : opts.hq ? 8192 : 4096;
   let out = img;
   try {
     if (big > max) {
@@ -435,7 +456,7 @@ let lastFrame = performance.now(), fpsCount = 0, fpsAt = 0;
 
 // The game is split into several files. If the browser kept an old index.html from its cache, the newer
 // files it needs may be missing: load them here so a stale page still works.
-const VERSION = '19';
+const VERSION = '20';
 // index.html carries its own version. If it is older than this script, the browser served a cached page:
 // reload it once under a fresh address so the new page (and its buttons) arrive.
 function reloadIfStale() {
@@ -962,6 +983,7 @@ function hitNote(g, sl, n, t) {
   }
 }
 function addSplash(g, sl, lane) {
+  if (lowQuality()) return;
   const atlas = g.splashAtlas; if (!atlas) return;
   const strum = sl.strums[lane]; if (!strum) return;
   const s = new Sprite(atlas), c = NOTE_COLORS[lane % 4];
@@ -1159,6 +1181,7 @@ function hideVideo() { const v = $('video'); v.pause(); v.removeAttribute('src')
 
 // ---------------------------------------------------------------- main loop
 function frame(now) {
+  if (RES < 1 && now - lastFrame < 31) { requestAnimationFrame(frame); return; } // low quality: 30 FPS
   const dt = Math.min(100, now - lastFrame); lastFrame = now;
   fpsCount++; if (now - fpsAt > 1000) { if (G && location.hash.includes('fps')) $('fps').textContent = fpsCount + ' FPS'; fpsCount = 0; fpsAt = now; }
   requestAnimationFrame(frame);
