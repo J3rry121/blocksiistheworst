@@ -37,7 +37,7 @@ const SUBJECTS = {
     active() { const id = this.activeId(); return this.list().find(p => p.id === id) || null; },
     prefix: id => id ? 'jerry.p.' + id + '.' : 'jerry.',
   };
-  const PER_PROFILE = ['favs', 'recent', 'plays', 'seconds', 'bgOn', 'slideOn', 'cols', 'confirmLeave',
+  const PER_PROFILE = ['favs', 'recent', 'plays', 'seconds', 'bgOn', 'slideOn', 'cols',
     'theme', 'accent', 'reduceMotion', 'newTab', 'privateMode', 'showGoty', 'showPicks', 'autoLock'];
   const SETTING_KEYS = PER_PROFILE.filter(k => !['favs', 'recent', 'plays', 'seconds'].includes(k));
   const store = {
@@ -58,16 +58,13 @@ const SUBJECTS = {
   // ---------------- settings shared by every page ----------------
   const settings = () => ({
     bgOn: store.get('bgOn', true), slideOn: store.get('slideOn', true), cols: store.get('cols', innerWidth < 700 ? 3 : 7),
-    confirmLeave: store.get('confirmLeave', false),
+    
     theme: store.get('theme', 'paper'), accent: store.get('accent', 'red'), reduceMotion: store.get('reduceMotion', false),
     newTab: store.get('newTab', false), privateMode: store.get('privateMode', false),
     showGoty: store.get('showGoty', true), showPicks: store.get('showPicks', true),
     autoLock: store.get('autoLock', 0),
   });
   const ACCENTS = { red: '#d33a2c', blue: '#2f5bd3', green: '#1f9d55', purple: '#8a3ad3', pink: '#e0498f', orange: '#e07a1f' };
-  function applyConfirmLeave() {
-    window.onbeforeunload = settings().confirmLeave ? (e => { e.preventDefault(); e.returnValue = ''; }) : null;
-  }
   function applyLook() {
     const s = settings(), root = document.documentElement;
     root.style.setProperty('--cols', s.cols);
@@ -206,8 +203,6 @@ const SUBJECTS = {
     $('colsSetting').onchange = () => setCols($('colsSetting').value);
     $('clearRecent').onclick = () => { store.set('recent', []); refresh(); $('clearRecent').textContent = 'Cleared ✓'; };
     $('clearFavs').onclick = () => { favs.clear(); saveFavs(); refresh(); $('clearFavs').textContent = 'Cleared ✓'; };
-    $('confirmLeave').checked = s.confirmLeave;
-    $('confirmLeave').onchange = () => { store.set('confirmLeave', $('confirmLeave').checked); applyConfirmLeave(); };
     // look + behavior settings
     const chk = (id, key, after) => { $(id).checked = !!s[key]; $(id).onchange = () => { store.set(key, $(id).checked); if (after) after(); }; };
     const sel = (id, key, after, num) => { $(id).value = s[key]; $(id).onchange = () => { store.set(key, num ? +$(id).value : $(id).value); if (after) after(); }; };
@@ -653,7 +648,6 @@ const SUBJECTS = {
   }
 
   applyLook();
-  applyConfirmLeave();
   lockCheck();
   home();
 })();
