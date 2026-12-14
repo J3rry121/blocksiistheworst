@@ -117,36 +117,6 @@
       <h2 class="page-title">Settings</h2>
       <div class="settings">
         <div class="note-card">
-          <h3>Tab disguise</h3>
-          <p>Make this tab look like something else so nobody notices.</p>
-          <select class="pick wide" id="cloak">
-            <option value="">Off (show the real name)</option>
-            <option value="classroom">Google Classroom</option>
-            <option value="docs">Google Docs</option>
-            <option value="drive">Google Drive</option>
-            <option value="canvas">Canvas</option>
-            <option value="khan">Khan Academy</option>
-            <option value="custom">Custom…</option>
-          </select>
-          <div id="cloakCustom" hidden>
-            <label class="row">Tab name <input class="field" id="cloakTitle" maxlength="60" placeholder="e.g. Math Homework"></label>
-            <label class="row">Icon link <input class="field" id="cloakIcon" type="url" placeholder="https://.../favicon.ico"></label>
-          </div>
-        </div>
-        <div class="note-card">
-          <h3>about:blank</h3>
-          <p>Open the site inside an about:blank tab. The address bar and history just show about:blank, and this tab goes to your panic page.</p>
-          <button class="btn red" id="blankNow">Open in about:blank</button>
-          <label class="row"><input type="checkbox" id="blankAuto"> Always open in about:blank</label>
-          <label class="row"><input type="checkbox" id="confirmLeave"> Ask before closing the tab</label>
-        </div>
-        <div class="note-card">
-          <h3>Panic button</h3>
-          <p>Press this key on any page to instantly leave the site.</p>
-          <label class="row">Key <input class="field short" id="panicKey" maxlength="1"></label>
-          <label class="row">Go to <input class="field" id="panicUrl" type="url"></label>
-        </div>
-        <div class="note-card">
           <h3>Look</h3>
           <label class="row">Projects per row <select class="pick" id="colsSetting"><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select></label>
           <label class="row"><input type="checkbox" id="bgOn"> Show background picture</label>
@@ -177,7 +147,7 @@
       </div>
     </section>
 
-    <p class="foot">Made for Jerry · <span hidden id="panicHint">~</span>A+ work only</p>
+    <p class="foot">Made for Jerry · A+ work only</p>
   </div>
   <script src="site/games.js"></script>
   <script src="site/extra-games.js"></script>

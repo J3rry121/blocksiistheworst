@@ -1,4 +1,4 @@
-// Game list for Jerry's Unblocked School Game Website. Made by site/tools/make_game_list.py.
+// Game list for Jerry's School Projects. Made by site/tools/make_game_list.py.
 // To add a game by hand, use site/extra-games.js instead (this file gets rebuilt).
 window.GAMES = [
 {

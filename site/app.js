@@ -37,8 +37,8 @@ const SUBJECTS = {
     active() { const id = this.activeId(); return this.list().find(p => p.id === id) || null; },
     prefix: id => id ? 'jerry.p.' + id + '.' : 'jerry.',
   };
-  const PER_PROFILE = ['favs', 'recent', 'plays', 'seconds', 'cloak', 'panicKey', 'panicUrl', 'bgOn', 'slideOn', 'cols', 'blankAuto', 'confirmLeave',
-    'theme', 'accent', 'reduceMotion', 'newTab', 'privateMode', 'showGoty', 'showPicks', 'cloakTitle', 'cloakIcon', 'autoLock'];
+  const PER_PROFILE = ['favs', 'recent', 'plays', 'seconds', 'bgOn', 'slideOn', 'cols',
+    'theme', 'accent', 'reduceMotion', 'newTab', 'privateMode', 'showGoty', 'showPicks', 'autoLock'];
   const SETTING_KEYS = PER_PROFILE.filter(k => !['favs', 'recent', 'plays', 'seconds'].includes(k));
   const store = {
     get(k, d) { return raw.get(profiles.prefix(profiles.activeId()) + k, d); },
@@ -56,68 +56,15 @@ const SUBJECTS = {
   const playUrl = g => 'play.html?g=' + encodeURIComponent(g.id);
 
   // ---------------- settings shared by every page ----------------
-  const CLOAKS = {
-    classroom: ['Home', 'https://ssl.gstatic.com/classroom/favicon.png'],
-    docs: ['Untitled document - Google Docs', 'https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico'],
-    drive: ['My Drive - Google Drive', 'https://ssl.gstatic.com/images/branding/product/1x/drive_2020q4_32dp.png'],
-    canvas: ['Dashboard', 'https://du11hjcvx0uqb.cloudfront.net/dist/images/favicon-e10d657a73.ico'],
-    khan: ['Dashboard | Khan Academy', 'https://cdn.kastatic.org/images/favicon.ico'],
-  };
   const settings = () => ({
-    cloak: store.get('cloak', ''), panicKey: store.get('panicKey', '~'), panicUrl: store.get('panicUrl', 'https://classroom.google.com/'),
     bgOn: store.get('bgOn', true), slideOn: store.get('slideOn', true), cols: store.get('cols', innerWidth < 700 ? 3 : 7),
-    blankAuto: store.get('blankAuto', false), confirmLeave: store.get('confirmLeave', false),
+    
     theme: store.get('theme', 'paper'), accent: store.get('accent', 'red'), reduceMotion: store.get('reduceMotion', false),
     newTab: store.get('newTab', false), privateMode: store.get('privateMode', false),
     showGoty: store.get('showGoty', true), showPicks: store.get('showPicks', true),
-    cloakTitle: store.get('cloakTitle', ''), cloakIcon: store.get('cloakIcon', ''), autoLock: store.get('autoLock', 0),
+    autoLock: store.get('autoLock', 0),
   });
   const ACCENTS = { red: '#d33a2c', blue: '#2f5bd3', green: '#1f9d55', purple: '#8a3ad3', pink: '#e0498f', orange: '#e07a1f' };
-  const inBlank = (() => { try { return window.top !== window && !!window.top.__jerryBlank; } catch (e) { return false; } })();
-
-  // Open the whole site inside an about:blank tab (the address bar and history just say about:blank).
-  function openInBlank() {
-    const s = settings();
-    const w = window.open('about:blank', '_blank');
-    if (!w) return false;
-    const c = s.cloak === 'custom' ? [s.cloakTitle || 'Untitled', s.cloakIcon || new URL('favicon.ico', location.href).href] : CLOAKS[s.cloak];
-    w.__jerryBlank = true;
-    const d = w.document;
-    const css = d.createElement('style');
-    css.textContent = 'html,body{margin:0;height:100%;overflow:hidden;background:#262b52}iframe{border:0;width:100%;height:100%;display:block}';
-    d.head.appendChild(css);
-    d.title = c ? c[0] : "Jerry's School Projects";
-    const icon = d.createElement('link'); icon.rel = 'icon'; icon.href = c ? c[1] : new URL('favicon.ico', location.href).href; d.head.appendChild(icon);
-    const f = d.createElement('iframe'); f.src = location.href.split('#')[0] + (location.hash || '');
-    f.allow = 'fullscreen; autoplay; gamepad; pointer-lock'; f.setAttribute('allowfullscreen', '');
-    d.body.appendChild(f);
-    if (s.confirmLeave) w.onbeforeunload = e => { e.preventDefault(); e.returnValue = ''; };
-    location.replace(s.panicUrl || 'https://classroom.google.com/');
-    return true;
-  }
-  function autoBlank() {
-    if (inBlank || window.top !== window || !settings().blankAuto) return;
-    if (openInBlank()) return;
-    // the browser blocked the pop-up: open it on the first click instead
-    const bar = document.createElement('div');
-    bar.className = 'blank-bar';
-    bar.textContent = 'Click anywhere to open the site in about:blank (or allow pop-ups for this site).';
-    document.body.appendChild(bar);
-    addEventListener('click', () => { bar.remove(); openInBlank(); }, { once: true, capture: true });
-  }
-  function applyConfirmLeave() {
-    if (inBlank) return; // the about:blank tab handles it
-    window.onbeforeunload = settings().confirmLeave ? (e => { e.preventDefault(); e.returnValue = ''; }) : null;
-  }
-  function applyCloak() {
-    const st = settings();
-    const c = st.cloak === 'custom' ? [st.cloakTitle || 'Untitled', st.cloakIcon || 'favicon.ico'] : CLOAKS[st.cloak];
-    if (!c) return;
-    document.title = c[0];
-    let link = document.querySelector('link[rel="icon"]');
-    if (!link) { link = document.createElement('link'); link.rel = 'icon'; document.head.appendChild(link); }
-    link.href = c[1];
-  }
   function applyLook() {
     const s = settings(), root = document.documentElement;
     root.style.setProperty('--cols', s.cols);
@@ -126,18 +73,6 @@ const SUBJECTS = {
     root.classList.toggle('calm', !!s.reduceMotion);
     document.body.classList.toggle('no-bg', !s.bgOn);
   }
-  addEventListener('keydown', e => {
-    const s = settings();
-    if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
-    const k = s.panicKey;
-    if (e.key === k || (k === '~' && e.key === '`')) {
-      window.onbeforeunload = null;
-      const target = inBlank ? window.top : window;
-      try { target.onbeforeunload = null; target.location.replace(s.panicUrl || 'https://classroom.google.com/'); }
-      catch (err) { location.replace(s.panicUrl || 'https://classroom.google.com/'); }
-    }
-  });
-
   // ---------------- cards ----------------
   function card(g) {
     const h = hash(g.id);
@@ -262,22 +197,12 @@ const SUBJECTS = {
 
     // ---- settings view
     const s = settings();
-    $('cloak').value = s.cloak; $('panicKey').value = s.panicKey; $('panicUrl').value = s.panicUrl;
     $('bgOn').checked = s.bgOn; $('slideOn').checked = s.slideOn; $('colsSetting').value = s.cols;
-    $('panicHint').textContent = s.panicKey;
-    $('cloak').onchange = () => { store.set('cloak', $('cloak').value); if ($('cloak').value) applyCloak(); else location.reload(); };
-    $('panicKey').oninput = () => { const k = $('panicKey').value || '~'; store.set('panicKey', k); $('panicHint').textContent = k; };
-    $('panicUrl').onchange = () => { let u = $('panicUrl').value.trim(); if (u && !/^https?:\/\//.test(u)) u = 'https://' + u; store.set('panicUrl', u); $('panicUrl').value = u; };
     $('bgOn').onchange = () => { store.set('bgOn', $('bgOn').checked); applyLook(); };
     $('slideOn').onchange = () => { store.set('slideOn', $('slideOn').checked); banner.restart(); };
     $('colsSetting').onchange = () => setCols($('colsSetting').value);
     $('clearRecent').onclick = () => { store.set('recent', []); refresh(); $('clearRecent').textContent = 'Cleared ✓'; };
     $('clearFavs').onclick = () => { favs.clear(); saveFavs(); refresh(); $('clearFavs').textContent = 'Cleared ✓'; };
-    $('blankAuto').checked = s.blankAuto; $('confirmLeave').checked = s.confirmLeave;
-    $('blankNow').onclick = () => { if (!openInBlank()) $('blankNow').textContent = 'Pop-up blocked: allow pop-ups and try again'; };
-    if (inBlank) { $('blankNow').disabled = true; $('blankNow').textContent = "You're already in about:blank ✓"; }
-    $('blankAuto').onchange = () => store.set('blankAuto', $('blankAuto').checked);
-    $('confirmLeave').onchange = () => { store.set('confirmLeave', $('confirmLeave').checked); applyConfirmLeave(); };
     // look + behavior settings
     const chk = (id, key, after) => { $(id).checked = !!s[key]; $(id).onchange = () => { store.set(key, $(id).checked); if (after) after(); }; };
     const sel = (id, key, after, num) => { $(id).value = s[key]; $(id).onchange = () => { store.set(key, num ? +$(id).value : $(id).value); if (after) after(); }; };
@@ -292,12 +217,6 @@ const SUBJECTS = {
     chk('showPicks', 'showPicks', refresh);
     sel('autoLock', 'autoLock', null, true);
     $('autoLockRow').hidden = !(profiles.active() && profiles.active().pw);
-    $('cloakTitle').value = s.cloakTitle; $('cloakIcon').value = s.cloakIcon;
-    const customRow = () => { $('cloakCustom').hidden = $('cloak').value !== 'custom'; };
-    customRow();
-    $('cloak').addEventListener('change', customRow);
-    $('cloakTitle').oninput = () => { store.set('cloakTitle', $('cloakTitle').value); applyCloak(); };
-    $('cloakIcon').onchange = () => { store.set('cloakIcon', $('cloakIcon').value.trim()); applyCloak(); };
     $('resetSettings').onclick = () => {
       const b = $('resetSettings');
       if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Click again to reset'; return; }
@@ -729,10 +648,6 @@ const SUBJECTS = {
   }
 
   applyLook();
-  applyCloak();
-  applyConfirmLeave();
   lockCheck();
-  if (inBlank) document.documentElement.classList.add('in-blank');
   home();
-  autoBlank();
 })();

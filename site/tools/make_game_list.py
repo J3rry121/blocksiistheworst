@@ -75,7 +75,7 @@ for f in sorted(os.listdir(PACK), key=str.lower):
 games.sort(key=lambda g:g['title'].lower())
 os.makedirs(os.path.join(SITE,'site'),exist_ok=True)
 with open(os.path.join(SITE,'site/games.js'),'w') as fh:
-    fh.write('// Game list for Jerry\'s Unblocked School Game Website. Made by site/tools/make_game_list.py.\n// To add a game by hand, use site/extra-games.js instead (this file gets rebuilt).\n')
+    fh.write('// Game list for Jerry\'s School Projects. Made by site/tools/make_game_list.py.\n// To add a game by hand, use site/extra-games.js instead (this file gets rebuilt).\n')
     fh.write('window.GAMES = '+json.dumps(games,indent=0,ensure_ascii=False)+';\n')
 from collections import Counter
 print(len(games), Counter(g['cat'] for g in games))
